@@ -162,6 +162,11 @@ mod tests {
     }
 
     fn alive(pid: &str) -> bool {
+        if cfg!(windows) {
+            let filter = format!("PID eq {pid}");
+            let out = std::process::Command::new("tasklist").args(["/NH", "/FO", "CSV", "/FI", &filter]).output();
+            return out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\"")));
+        }
         std::process::Command::new("kill").args(["-0", pid]).status().is_ok_and(|s| s.success())
     }
 
@@ -177,7 +182,7 @@ mod tests {
             name: "echo-test".into(),
             description: "测试服务".into(),
             transport: Transport::Stdio {
-                command: "python3".into(),
+                command: crate::mcp::TEST_PYTHON.into(),
                 args: vec![script.into()],
                 env: BTreeMap::from([("MCP_TEST_LOG".into(), log.display().to_string())]),
             },

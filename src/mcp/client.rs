@@ -24,7 +24,12 @@ pub async fn connect(config: &ServerConfig) -> Result<Client> {
     let fut = async {
         match &config.transport {
             Transport::Stdio { command, args, env } => {
-                let cmd = tokio::process::Command::new(command).configure(|c| {
+                let cmd = tokio::process::Command::new(program(command)).configure(|c| {
+                    #[cfg(windows)]
+                    c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：不闪出命令行窗口
+                    // Python 写的服务在 Windows 上默认按系统编码输出，遇到中文会崩溃
+                    #[cfg(windows)]
+                    c.env("PYTHONUTF8", "1");
                     c.args(args).envs(env);
                     if let Some(path) = login_shell_path() {
                         // 用户自己的 env 里写了 PATH 时以用户的为准
@@ -119,6 +124,21 @@ pub async fn probe(config: &ServerConfig) -> Result<Vec<ToolInfo>> {
     let tools = list_tools(&client).await;
     let _ = client.cancel().await;
     tools
+}
+
+/// 要启动的程序。npx、uvx 等在 Windows 上是 .cmd，系统只会自动补 .exe，所以自己到 PATH 里找
+fn program(command: &str) -> std::path::PathBuf {
+    #[cfg(windows)]
+    if std::path::Path::new(command).extension().is_none() {
+        let dirs = std::env::var_os("PATH").unwrap_or_default();
+        let found = std::env::split_paths(&dirs)
+            .flat_map(|d| ["exe", "cmd", "bat"].map(|ext| d.join(command).with_extension(ext)))
+            .find(|p| p.is_file());
+        if let Some(p) = found {
+            return p;
+        }
+    }
+    command.into()
 }
 
 /// 登录 shell 的 PATH。从访达或菜单栏启动的应用 PATH 很短，找不到 Homebrew / nvm 安装的 npx、uvx 等。

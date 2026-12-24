@@ -19,6 +19,8 @@ pub use manager::{McpManager, load};
 
 /// 工具结果最多保留的字符数，避免一次调用撑爆上下文
 pub const MAX_RESULT_CHARS: usize = 20_000;
+#[cfg(test)]
+pub const TEST_PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// 默认闲置多久断开（分钟）
 pub const DEFAULT_IDLE_MINUTES: u32 = 10;
 

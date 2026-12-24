@@ -1612,14 +1612,14 @@ mod tests {
             action: "add".into(),
             name: Some("echo-test".into()),
             description: Some("回声测试".into()),
-            command: Some("python3".into()),
+            command: Some(crate::mcp::TEST_PYTHON.into()),
             args: Some(vec![script.into()]),
             ..Default::default()
         });
         let (out, confirmed) = agent.execute(&add, &cancel, &ui).await;
         assert_eq!(confirmed, Some(false), "{}", text(&out));
         assert!(agent.store.get_mcp_server("echo-test").unwrap().is_none());
-        assert!(asked.lock().unwrap()[0].contains(&format!("python3 {script}")), "确认里要有完整命令");
+        assert!(asked.lock().unwrap()[0].contains(&format!("{} {script}", crate::mcp::TEST_PYTHON)), "确认里要有完整命令");
 
         // 新增：用户同意 → 保存但不连接
         *answer.lock().unwrap() = true;

@@ -1,0 +1,6 @@
+# 各系统都用 LF：源码里内嵌的文本要逐字节一致
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.ico binary
+*.icns binary
