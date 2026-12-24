@@ -1,0 +1,34 @@
+export component Main {
+    preferred-width: 280px;
+    preferred-height: 300px;
+    property <int> left: 0;
+    function tick() { root.left = Host.seconds-left("focus"); }
+    // 剩余时间由程序记着，关掉窗口再打开也接得上
+    init => { root.tick(); }
+    Timer { interval: 1s; running: true; triggered => { root.tick(); } }
+    Rectangle { background: @linear-gradient(160deg, #2a1a2e 0%, #1a1a24 100%); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: center;
+        HorizontalLayout { alignment: center; Emoji { text: "🍅"; size: 72px; } }
+        Text {
+            text: root.left > 0 ? floor(root.left / 60) + ":" + (mod(root.left, 60) < 10 ? "0" : "") + mod(root.left, 60) : "准备好了吗？";
+            color: white; font-size: 34px; font-weight: 700; horizontal-alignment: center;
+        }
+        Rectangle {
+            height: 40px;
+            border-radius: 20px;
+            background: go.has-hover ? #f87171 : #ef4444;
+            Text { text: root.left > 0 ? "放弃" : "专注 25 分钟"; color: white; font-size: 15px; }
+            go := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.left > 0) { Host.cancel-reminder("focus"); }
+                    else { Host.remind("focus", 25 * 60, "🍅 25 分钟到了，起来活动一下"); }
+                    root.tick();
+                }
+            }
+        }
+    }
+}

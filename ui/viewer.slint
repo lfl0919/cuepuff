@@ -1,0 +1,108 @@
+// 图片展示器：无边框悬浮窗。按住图片拖动，滚轮或右下角缩放，双击放大 / 还原，Esc 或右上角关闭。
+export component MediaViewer inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    in property <image> picture;
+    in property <string> caption;
+    // 拖动和缩放的位移由程序按屏幕坐标计算，窗口跟着鼠标动也不会抖
+    callback grabbed();
+    callback dragged();
+    callback resized();
+    callback zoom(float);
+    callback toggle-size();
+    callback dismissed();
+
+    property <bool> hover: area.has-hover || close-area.has-hover || grip.has-hover;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismissed(); return accept; }
+            if (e.text == "+" || e.text == "=") { root.zoom(1.15); return accept; }
+            if (e.text == "-") { root.zoom(0.87); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        border-radius: 12px;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.picture;
+            image-fit: contain;
+        }
+        area := TouchArea {
+            mouse-cursor: self.pressed ? grabbing : grab;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.grabbed(); keys.focus(); }
+            }
+            moved => { root.dragged(); }
+            double-clicked => { root.toggle-size(); }
+            scroll-event(e) => {
+                root.zoom(1 + clamp(e.delta-y / 1px, -60, 60) * 0.004);
+                accept
+            }
+        }
+        // 名称，鼠标移上来才显示
+        Rectangle {
+            y: parent.height - self.height;
+            height: 34px;
+            visible: root.caption != "" && root.height > 120px;
+            opacity: root.hover ? 1 : 0;
+            animate opacity { duration: 160ms; }
+            background: @linear-gradient(180deg, #00000000 0%, #000000b0 100%);
+            Text {
+                x: 12px;
+                width: parent.width - 44px;
+                text: root.caption;
+                color: white;
+                font-size: 12px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        grip := TouchArea {
+            x: parent.width - 26px;
+            y: parent.height - 26px;
+            width: 26px;
+            height: 26px;
+            mouse-cursor: nwse-resize;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.grabbed(); }
+            }
+            moved => { root.resized(); }
+            Path {
+                opacity: root.hover ? 0.9 : 0;
+                animate opacity { duration: 160ms; }
+                x: 8px;
+                y: 8px;
+                width: 11px;
+                height: 11px;
+                viewbox-width: 11;
+                viewbox-height: 11;
+                commands: "M 11 1 L 1 11 M 11 6 L 6 11";
+                stroke: white;
+                stroke-width: 1.6px;
+            }
+        }
+        Rectangle {
+            x: parent.width - 34px;
+            y: 8px;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: close-area.has-hover ? #e5484d : #000000a0;
+            opacity: root.hover ? 1 : 0;
+            animate opacity { duration: 160ms; }
+            Text { text: "×"; color: white; font-size: 18px; }
+            close-area := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: "关闭";
+                accessible-action-default => { root.dismissed(); }
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,58 @@
+// 示例：「给我放个烟花」→ render_ui(mode: overlay)
+// 粒子效果 = for 重复元素 + animation-tick() 数学表达式
+export component Main {
+    property <float> now: animation-tick() / 1ms / 1000;
+    // 每个烟花：爆点位置（相对屏幕）、起始延迟、色相
+    property <[{x: float, y: float, delay: float, hue: float}]> bursts: [
+        { x: 0.22, y: 0.30, delay: 0.0, hue: 10 },
+        { x: 0.50, y: 0.22, delay: 0.6, hue: 200 },
+        { x: 0.78, y: 0.32, delay: 1.1, hue: 50 },
+        { x: 0.36, y: 0.42, delay: 1.7, hue: 300 },
+        { x: 0.64, y: 0.40, delay: 2.2, hue: 130 },
+    ];
+    // 每次爆炸的火花：方向角（度）、速度系数
+    property <[{a: float, s: float}]> sparks: [
+        {a: 0, s: 1.0}, {a: 15, s: 0.8}, {a: 30, s: 1.0}, {a: 45, s: 0.85}, {a: 60, s: 1.0}, {a: 75, s: 0.8},
+        {a: 90, s: 1.0}, {a: 105, s: 0.85}, {a: 120, s: 1.0}, {a: 135, s: 0.8}, {a: 150, s: 1.0}, {a: 165, s: 0.85},
+        {a: 180, s: 1.0}, {a: 195, s: 0.8}, {a: 210, s: 1.0}, {a: 225, s: 0.85}, {a: 240, s: 1.0}, {a: 255, s: 0.8},
+        {a: 270, s: 1.0}, {a: 285, s: 0.85}, {a: 300, s: 1.0}, {a: 315, s: 0.8}, {a: 330, s: 1.0}, {a: 345, s: 0.85},
+        {a: 7, s: 0.55}, {a: 52, s: 0.6}, {a: 97, s: 0.55}, {a: 142, s: 0.6}, {a: 187, s: 0.55}, {a: 232, s: 0.6},
+        {a: 277, s: 0.55}, {a: 322, s: 0.6},
+    ];
+
+    for b in bursts: Rectangle {
+        width: root.width;
+        height: root.height;
+        property <float> period: 3.0;
+        property <float> lt: Math.mod(root.now + 30 - b.delay, period);
+        property <float> boom: Math.max(0, lt - 0.7);
+        property <length> cx: root.width * b.x;
+        property <length> cy: root.height * b.y;
+
+        // 上升的火箭
+        Rectangle {
+            visible: lt < 0.7;
+            x: cx - 2px;
+            y: root.height - (root.height - cy) * (lt / 0.7);
+            width: 4px;
+            height: 16px;
+            border-radius: 2px;
+            background: hsv(b.hue, 0.3, 1);
+        }
+
+        // 爆炸的火花
+        for p in sparks: Rectangle {
+            property <length> dist: p.s * 240px * (1 - Math.exp(-boom * 3.2));
+            visible: lt >= 0.7 && boom < 2.0;
+            x: cx + Math.cos(p.a * 1deg) * dist - 3px;
+            y: cy + Math.sin(p.a * 1deg) * dist + 70px * boom * boom - 3px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: hsv(b.hue + p.s * 30, 0.75, 1);
+            opacity: Math.max(0, 1 - boom / 2.0);
+            drop-shadow-blur: 8px;
+            drop-shadow-color: hsv(b.hue, 0.8, 1);
+        }
+    }
+}

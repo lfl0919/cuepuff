@@ -1,0 +1,943 @@
+// 设置窗口：左侧导航 + 右侧分页。控件见 widgets.slint，配色见 theme.slint。
+// 除 MCP 页（自己的「保存此服务」立即生效）外，点底部「保存」后生效。
+
+import { Theme } from "theme.slint";
+import { AreaField, BarChart, Btn, Card, Choice, Field, Icon, Line, NavItem, Note, Page, PageHeader, Pill, Segmented, Select, ShortcutBox, StatTile, Switch, UsageBar, Value } from "widgets.slint";
+
+export struct PresetItem { name: string, detail: string, badge: string, letter: string, tint: color }
+export struct ToolItem { id: string, name: string, detail: string }
+export struct UsageTile { title: string, value: string, detail: string }
+export struct McpItem { name: string, detail: string, enabled: bool }
+
+export enum SettingsPage { model, hotkey, voice, mcp, toolbox, playbook, usage, permission, advanced }
+
+export component SettingsWindow inherits Window {
+    title: "CuePuff 设置";
+    preferred-width: 800px;
+    preferred-height: 640px;
+    min-width: 720px;
+    min-height: 520px;
+    background: Theme.window;
+
+    in-out property <SettingsPage> page: SettingsPage.model;
+    // 内容延伸到标题栏下面时，顶部要让出的高度（macOS）
+    in property <length> titlebar-inset: 0px;
+
+    // ---------- 模型 ----------
+    // 第 0 项为「自定义」
+    in property <[PresetItem]> presets;
+    in-out property <int> preset-index: 0;
+    // 0 模拟  1 OpenAI 兼容  2 Anthropic
+    in-out property <int> provider-index: 1;
+    in-out property <string> base-url;
+    in-out property <string> api-key;
+    in property <string> key-hint;
+    in-out property <string> model;
+    in-out property <bool> vision: true;
+    // 0 像素  1 0–1000 归一化
+    in-out property <int> coord-index: 0;
+    // 0 默认  1 low  2 high  3 max
+    in-out property <int> effort-index: 0;
+    in-out property <string> context-window;
+    in-out property <string> max-output-tokens;
+
+    // ---------- 快捷键 ----------
+    in property <[string]> hotkey-toggle-keys;
+    in property <[string]> hotkey-stop-keys;
+    // 正在录制哪个快捷键：-1 无  0 唤起  1 紧急停止
+    in property <int> hotkey-recording: -1;
+
+    // ---------- 语音 ----------
+    in-out property <bool> voice-enabled: true;
+    // 0 small  1 large-v3-turbo
+    in-out property <int> voice-model-index: 0;
+    // 0 中文  1 英语  2 自动识别
+    in-out property <int> voice-language-index: 0;
+    in-out property <string> voice-source;
+    // 闲置多少分钟后释放模型，0 为一直保留
+    in-out property <string> voice-idle;
+    in property <string> voice-status;
+    in property <bool> voice-status-ok: true;
+    // 下载进度 0～1；小于 0 表示没有在下载
+    in property <float> voice-progress: -1;
+
+    // ---------- MCP ----------
+    in property <[McpItem]> mcp-items;
+    in-out property <int> mcp-index: -1;
+    in-out property <string> mcp-name;
+    in-out property <string> mcp-desc;
+    // 0 本地命令  1 远程服务
+    in-out property <int> mcp-kind: 0;
+    in-out property <string> mcp-command;
+    in-out property <string> mcp-args;
+    in-out property <string> mcp-env;
+    in-out property <string> mcp-url;
+    in-out property <string> mcp-headers;
+    in-out property <string> mcp-idle: "10";
+    in-out property <bool> mcp-enabled: true;
+    in-out property <bool> mcp-confirm: false;
+    in property <string> mcp-tools;
+
+    // ---------- 工具箱 ----------
+    in property <[ToolItem]> tools;
+    property <string> tool-deleting;
+
+    // ---------- 用量 ----------
+    in property <[UsageTile]> usage-tiles;
+    in property <[UsageBar]> usage-bars;
+    // 坐标轴刻度，从上到下
+    in property <[string]> usage-axis;
+    in property <string> usage-input;
+    in property <string> usage-cached;
+    in property <string> usage-output;
+    in property <string> usage-hit;
+
+    // ---------- 个人手册 ----------
+    in-out property <string> playbook-text;
+    // 文件里的内容，用来判断有没有改过
+    in property <string> playbook-saved;
+
+    // ---------- 权限 ----------
+    in property <bool> accessibility-ok;
+    in property <bool> screen-recording-ok;
+    in property <bool> microphone-ok;
+
+    // ---------- 高级 ----------
+    in-out property <string> max-steps;
+    in-out property <string> compact-percent;
+    in-out property <string> screenshot-edge;
+    in-out property <string> settle-ms;
+    in property <string> data-dir;
+    in-out property <bool> autostart;
+    // 打包后的应用才能设置
+    in property <bool> autostart-available;
+    in property <string> autostart-hint;
+
+    // ---------- 状态 ----------
+    in-out property <string> status;
+    in property <bool> status-ok: true;
+    in property <bool> busy: false;
+
+    callback preset-selected(int);
+    callback test-connection();
+    callback save();
+    callback cancel();
+    callback drag-window();
+    callback record-hotkey(int);
+    callback open-data-dir();
+    callback tool-open(string);
+    callback tool-delete(string);
+    callback open-privacy(string);
+    callback request-microphone();
+    callback refresh-permissions();
+    callback mcp-select(int);
+    callback mcp-new();
+    callback mcp-delete();
+    callback mcp-save();
+    callback mcp-test();
+
+    property <bool> permissions-ok: root.accessibility-ok && root.screen-recording-ok && (root.microphone-ok || !root.voice-enabled);
+
+    // 用户点导航换页：上一页的提示就不相关了，出错信息保留
+    function go(target: SettingsPage) {
+        if (root.status-ok && root.page != target) { root.status = ""; }
+        root.tool-deleting = "";
+        root.page = target;
+    }
+
+    // 用户去系统设置授权后，回来就能看到最新状态
+    Timer {
+        interval: 2s;
+        running: root.page == SettingsPage.permission || root.page == SettingsPage.voice;
+        triggered => { root.refresh-permissions(); }
+    }
+
+    HorizontalLayout {
+        // ========== 侧栏 ==========
+        Rectangle {
+            width: 188px;
+            background: Theme.sidebar;
+            TouchArea {
+                height: root.titlebar-inset + 8px;
+                y: 0px;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); }
+                }
+            }
+            VerticalLayout {
+                padding: 12px;
+                padding-top: root.titlebar-inset + 16px;
+                spacing: 3px;
+                alignment: start;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-bottom: 14px;
+                    spacing: 6px;
+                    Image {
+                        width: 42px;
+                        height: 42px;
+                        source: @image-url("../assets/icon.svg");
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "CuePuff"; color: Theme.text; font-size: 14px; font-weight: 700; }
+                        Text { text: "设置"; color: Theme.text-dim; font-size: 11px; }
+                    }
+                }
+                NavItem {
+                    text: "模型";
+                    icon: @image-url("icons/model.svg");
+                    selected: root.page == SettingsPage.model;
+                    clicked => { root.go(SettingsPage.model); }
+                }
+                NavItem {
+                    text: "快捷键";
+                    icon: @image-url("icons/keyboard.svg");
+                    selected: root.page == SettingsPage.hotkey;
+                    clicked => { root.go(SettingsPage.hotkey); }
+                }
+                NavItem {
+                    text: "语音";
+                    icon: @image-url("icons/mic.svg");
+                    selected: root.page == SettingsPage.voice;
+                    clicked => { root.go(SettingsPage.voice); }
+                }
+                NavItem {
+                    text: "MCP 服务";
+                    icon: @image-url("icons/plug.svg");
+                    selected: root.page == SettingsPage.mcp;
+                    clicked => { root.go(SettingsPage.mcp); }
+                }
+                NavItem {
+                    text: "工具箱";
+                    icon: @image-url("icons/toolbox.svg");
+                    selected: root.page == SettingsPage.toolbox;
+                    clicked => { root.go(SettingsPage.toolbox); }
+                }
+                NavItem {
+                    text: "个人手册";
+                    icon: @image-url("icons/book.svg");
+                    // 改了还没保存
+                    attention: root.playbook-text != root.playbook-saved;
+                    selected: root.page == SettingsPage.playbook;
+                    clicked => { root.go(SettingsPage.playbook); }
+                }
+                NavItem {
+                    text: "用量";
+                    icon: @image-url("icons/usage.svg");
+                    selected: root.page == SettingsPage.usage;
+                    clicked => { root.go(SettingsPage.usage); }
+                }
+                NavItem {
+                    text: "系统权限";
+                    icon: @image-url("icons/shield.svg");
+                    attention: !root.permissions-ok;
+                    selected: root.page == SettingsPage.permission;
+                    clicked => {
+                        root.refresh-permissions();
+                        root.go(SettingsPage.permission);
+                    }
+                }
+                NavItem {
+                    text: "高级";
+                    icon: @image-url("icons/sliders.svg");
+                    selected: root.page == SettingsPage.advanced;
+                    clicked => { root.go(SettingsPage.advanced); }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.divider;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            TouchArea {
+                height: max(20px, root.titlebar-inset);
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                // ========== 模型 ==========
+                if root.page == SettingsPage.model: Page {
+                    title: "模型";
+                    subtitle: "选一个服务商，填好 API Key 就能用";
+                    HorizontalLayout {
+                        spacing: 10px;
+                        for index in [1, 2, 3, 0]: Choice {
+                            title: root.presets[index].name;
+                            detail: root.presets[index].detail;
+                            badge: root.presets[index].badge;
+                            letter: root.presets[index].letter;
+                            tint: root.presets[index].tint;
+                            selected: root.preset-index == index;
+                            clicked => {
+                                root.preset-index = index;
+                                root.preset-selected(index);
+                            }
+                        }
+                    }
+                    Card {
+                        title: "连接";
+                        Line {
+                            first: true;
+                            title: "接口协议";
+                            control-width: 340px;
+                            Select {
+                                label: "接口协议";
+                                options: ["模拟（不调用模型）", "OpenAI 兼容", "Anthropic"];
+                                current <=> root.provider-index;
+                                selected => { root.preset-index = 0; }
+                            }
+                        }
+                        if root.provider-index != 0: Line {
+                            title: "接口地址";
+                            control-width: 340px;
+                            Field {
+                                label: "接口地址";
+                                text <=> root.base-url;
+                                placeholder: "https://api.deepseek.com";
+                                edited => { root.preset-index = 0; }
+                            }
+                        }
+                        if root.provider-index != 0: Line {
+                            title: "API Key";
+                            hint: root.key-hint;
+                            control-width: 340px;
+                            Field {
+                                label: "API Key";
+                                text <=> root.api-key;
+                                secret: true;
+                                placeholder: "sk-…";
+                            }
+                        }
+                        if root.provider-index != 0: Line {
+                            title: "模型名称";
+                            control-width: 340px;
+                            Field {
+                                label: "模型名称";
+                                text <=> root.model;
+                                placeholder: "deepseek-flash";
+                                edited => { root.preset-index = 0; }
+                            }
+                        }
+                        if root.provider-index != 0: Line {
+                            title: "测试连接";
+                            hint: "只检查地址、Key 和模型名称，不消耗额度";
+                            Btn {
+                                text: "测试";
+                                enabled: !root.busy;
+                                clicked => { root.test-connection(); }
+                            }
+                        }
+                    }
+                    Card {
+                        title: "模型能力";
+                        Line {
+                            first: true;
+                            title: "能看图";
+                            hint: "需要看屏幕截图才能操作电脑";
+                            Switch { label: "能看图"; checked <=> root.vision; }
+                        }
+                        Line {
+                            title: "坐标格式";
+                            hint: root.coord-index == 0 ? "Claude、DeepSeek 使用截图像素" : "Qwen3-VL 使用 0–1000 归一化";
+                            Segmented {
+                                segment-width: 90px;
+                                options: ["截图像素", "0–1000"];
+                                current <=> root.coord-index;
+                            }
+                        }
+                        Line {
+                            title: "推理强度";
+                            hint: "越高想得越久，也越贵";
+                            Segmented {
+                                options: ["默认", "低", "高", "最高"];
+                                current <=> root.effort-index;
+                            }
+                        }
+                        Line {
+                            title: "上下文窗口";
+                            control-width: 170px;
+                            Field { label: "上下文窗口"; text <=> root.context-window; number: true; suffix: "token"; }
+                        }
+                        Line {
+                            title: "单次最大输出";
+                            control-width: 170px;
+                            Field { label: "单次最大输出"; text <=> root.max-output-tokens; number: true; suffix: "token"; }
+                        }
+                    }
+                }
+
+                // ========== 快捷键 ==========
+                if root.page == SettingsPage.hotkey: Page {
+                    title: "快捷键";
+                    subtitle: "点一下右边的按键，再按下新的组合键。按 Esc 取消修改";
+                    Card {
+                        Line {
+                            first: true;
+                            title: "唤起";
+                            hint: "短按打字，按住说话";
+                            ShortcutBox {
+                                keys: root.hotkey-toggle-keys;
+                                recording: root.hotkey-recording == 0;
+                                clicked => { root.record-hotkey(0); }
+                            }
+                        }
+                        Line {
+                            title: "紧急停止";
+                            hint: "中断正在执行的任务，并关闭全屏特效";
+                            ShortcutBox {
+                                keys: root.hotkey-stop-keys;
+                                recording: root.hotkey-recording == 1;
+                                clicked => { root.record-hotkey(1); }
+                            }
+                        }
+                    }
+                }
+
+                // ========== 语音 ==========
+                if root.page == SettingsPage.voice: Page {
+                    title: "语音";
+                    subtitle: "识别在本机完成，录音不保存、不上传";
+                    if root.voice-enabled && !root.microphone-ok: Rectangle {
+                        border-radius: 12px;
+                        background: Theme.warn-soft;
+                        HorizontalLayout {
+                            padding: 12px;
+                            padding-left: 16px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { source: @image-url("icons/alert.svg"); colorize: Theme.warn; }
+                            }
+                            Text {
+                                text: "还没有麦克风权限，暂时不能说话";
+                                color: Theme.text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Btn { text: "去授权"; clicked => { root.request-microphone(); } }
+                        }
+                    }
+                    Card {
+                        Line {
+                            first: true;
+                            title: "按住唤起键说话";
+                            hint: "松开后自动转成文字并发送，听错了按 Esc 取消";
+                            Switch { label: "按住唤起键说话"; checked <=> root.voice-enabled; }
+                        }
+                        Line {
+                            title: "说话的语言";
+                            Segmented {
+                                segment-width: 74px;
+                                options: ["中文", "英语", "自动"];
+                                enabled: root.voice-enabled;
+                                current <=> root.voice-language-index;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            Text { text: "识别模型"; color: Theme.text-dim; font-size: 12px; font-weight: 600; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Choice {
+                                title: "small";
+                                detail: "速度快 · 190 MB";
+                                enabled: root.voice-enabled;
+                                selected: root.voice-model-index == 0;
+                                clicked => { root.voice-model-index = 0; }
+                            }
+                            Choice {
+                                title: "large-v3-turbo";
+                                detail: "更准确 · 574 MB";
+                                enabled: root.voice-enabled;
+                                selected: root.voice-model-index == 1;
+                                clicked => { root.voice-model-index = 1; }
+                            }
+                        }
+                    }
+                    Card {
+                        Line {
+                            first: true;
+                            title: "当前模型";
+                            hint: root.voice-progress >= 0 ? "" : "换模型后点「保存」会自动下载，中断了可以接着下";
+                            if root.voice-progress < 0: Pill { text: root.voice-status; ok: root.voice-status-ok; }
+                            if root.voice-progress >= 0: VerticalLayout {
+                                spacing: 7px;
+                                Text {
+                                    text: root.voice-status;
+                                    color: Theme.text-dim;
+                                    font-size: 12px;
+                                    horizontal-alignment: right;
+                                }
+                                Rectangle {
+                                    width: 220px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Theme.field-border;
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0px;
+                                        width: parent.width * root.voice-progress;
+                                        border-radius: 3px;
+                                        background: Theme.gradient;
+                                        animate width { duration: 300ms; }
+                                    }
+                                }
+                            }
+                        }
+                        Line {
+                            title: "闲置多久后释放内存";
+                            hint: root.voice-idle == "0" ? "0 表示一直保留，不释放" : "释放后再说话要重新加载，通常不到 1 秒。填 0 一直保留";
+                            control-width: 110px;
+                            Field {
+                                label: "闲置多久后释放内存";
+                                text <=> root.voice-idle;
+                                number: true;
+                                suffix: "分钟";
+                                enabled: root.voice-enabled;
+                            }
+                        }
+                        Line {
+                            title: "下载源";
+                            hint: "下载慢时可换成 https://hf-mirror.com";
+                            control-width: 270px;
+                            Field {
+                                label: "下载源";
+                                text <=> root.voice-source;
+                                placeholder: "https://huggingface.co";
+                                enabled: root.voice-enabled;
+                            }
+                        }
+                    }
+                }
+
+                // ========== MCP ==========
+                if root.page == SettingsPage.mcp: Page {
+                    title: "MCP 服务";
+                    subtitle: "给 Agent 添加额外的工具。用到时才连接，闲置后自动断开";
+                    Card {
+                        for item[i] in root.mcp-items: Rectangle {
+                            height: 52px;
+                            background: root.mcp-index == i ? Theme.accent-soft : row.has-hover ? Theme.hover : transparent;
+                            border-radius: 12px;
+                            row := TouchArea {
+                                mouse-cursor: pointer;
+                                accessible-role: button;
+                                accessible-label: item.name;
+                                accessible-action-default => {
+                                    root.mcp-index = i;
+                                    root.mcp-select(i);
+                                }
+                                clicked => {
+                                    root.mcp-index = i;
+                                    root.mcp-select(i);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: @image-url("icons/plug.svg");
+                                        colorize: root.mcp-index == i ? Theme.accent : Theme.text-dim;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text { text: item.name; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+                                    Text { text: item.detail; color: Theme.text-dim; font-size: 11px; overflow: elide; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: item.enabled ? "已启用" : "已停用";
+                                        color: item.enabled ? Theme.ok : Theme.text-faint;
+                                        font-size: 12px;
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 44px;
+                            border-radius: 12px;
+                            background: root.mcp-index < 0 ? Theme.accent-soft : add.has-hover ? Theme.hover : transparent;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: @image-url("icons/plus.svg"); colorize: Theme.accent; }
+                                }
+                                Text { text: "添加服务"; color: Theme.accent; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+                            }
+                            add := TouchArea {
+                                mouse-cursor: pointer;
+                                accessible-role: button;
+                                accessible-label: "添加服务";
+                                accessible-action-default => { root.mcp-new(); }
+                                clicked => { root.mcp-new(); }
+                            }
+                        }
+                    }
+                    Card {
+                        title: root.mcp-index < 0 ? "新服务" : "服务详情";
+                        Line {
+                            first: true;
+                            title: "名称";
+                            control-width: 340px;
+                            Field { label: "名称"; text <=> root.mcp-name; placeholder: "英文字母、数字、- 或 _，如 github"; }
+                        }
+                        Line {
+                            title: "说明";
+                            control-width: 340px;
+                            Field { label: "说明"; text <=> root.mcp-desc; placeholder: "一句话说明能做什么，Agent 会看到"; }
+                        }
+                        Line {
+                            title: "连接方式";
+                            Segmented {
+                                segment-width: 90px;
+                                options: ["本地命令", "远程服务"];
+                                current <=> root.mcp-kind;
+                            }
+                        }
+                        if root.mcp-kind == 0: Line {
+                            title: "命令";
+                            control-width: 340px;
+                            Field { label: "命令"; text <=> root.mcp-command; placeholder: "如 npx、uvx、python3"; }
+                        }
+                        if root.mcp-kind == 0: Line {
+                            title: "参数";
+                            hint: "每行一个";
+                            control-width: 340px;
+                            AreaField { label: "参数"; text <=> root.mcp-args; }
+                        }
+                        if root.mcp-kind == 0: Line {
+                            title: "环境变量";
+                            hint: "每行一个";
+                            control-width: 340px;
+                            AreaField { label: "环境变量"; text <=> root.mcp-env; placeholder: "API_KEY=xxx"; }
+                        }
+                        if root.mcp-kind == 1: Line {
+                            title: "URL";
+                            control-width: 340px;
+                            Field { label: "URL"; text <=> root.mcp-url; placeholder: "https://example.com/mcp"; }
+                        }
+                        if root.mcp-kind == 1: Line {
+                            title: "请求头";
+                            hint: "每行一个";
+                            control-width: 340px;
+                            AreaField { label: "请求头"; text <=> root.mcp-headers; placeholder: "Authorization: Bearer xxx"; }
+                        }
+                    }
+                    Card {
+                        title: "使用方式";
+                        Line {
+                            first: true;
+                            title: "启用";
+                            Switch { label: "启用"; checked <=> root.mcp-enabled; }
+                        }
+                        Line {
+                            title: "每次调用都先问我";
+                            hint: "适合会改动数据或花钱的服务";
+                            Switch { label: "每次调用都先问我"; checked <=> root.mcp-confirm; }
+                        }
+                        Line {
+                            title: "闲置多久后断开";
+                            control-width: 110px;
+                            Field { label: "闲置多久后断开"; text <=> root.mcp-idle; number: true; suffix: "分钟"; }
+                        }
+                        Line {
+                            title: "可用工具";
+                            hint: root.mcp-tools;
+                        }
+                    }
+                    if root.mcp-index >= 0: HorizontalLayout {
+                        alignment: start;
+                        Btn { text: "删除此服务"; danger: true; clicked => { root.mcp-delete(); } }
+                    }
+                }
+
+                // ========== 工具箱 ==========
+                if root.page == SettingsPage.toolbox: Page {
+                    title: "工具箱";
+                    subtitle: "Agent 为你造的小工具。让它把做好的东西「留着」就会出现在这里，说「打开」加名字直接使用";
+                    if root.tools.length == 0: Card {
+                        Line {
+                            first: true;
+                            title: "还没有工具";
+                            hint: "试试对它说：给我做一个番茄钟，做好后留着";
+                        }
+                    }
+                    if root.tools.length > 0: Card {
+                        for tool[i] in root.tools: Line {
+                            first: i == 0;
+                            title: tool.name;
+                            hint: tool.detail;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                Btn { text: "打开"; clicked => { root.tool-open(tool.id); } }
+                                Btn {
+                                    // 会连里面保存的内容一起删，点两次才执行
+                                    text: root.tool-deleting == tool.id ? "确认删除" : "删除";
+                                    danger: true;
+                                    clicked => {
+                                        if (root.tool-deleting == tool.id) {
+                                            root.tool-deleting = "";
+                                            root.tool-delete(tool.id);
+                                        } else {
+                                            root.tool-deleting = tool.id;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ========== 用量 ==========
+                if root.page == SettingsPage.usage: Page {
+                    title: "用量";
+                    subtitle: "和模型往来的 token 数，由服务商返回。费用以服务商账单为准";
+                    HorizontalLayout {
+                        spacing: 10px;
+                        for tile in root.usage-tiles: StatTile {
+                            title: tile.title;
+                            value: tile.value;
+                            detail: tile.detail;
+                        }
+                    }
+                    Card {
+                        title: "最近 14 天";
+                        BarChart {
+                            bars: root.usage-bars;
+                            axis: root.usage-axis;
+                        }
+                    }
+                    Card {
+                        title: "本月明细";
+                        Line {
+                            first: true;
+                            title: "新输入";
+                            hint: "没有命中缓存的部分，按原价计费";
+                            Value { text: root.usage-input; }
+                        }
+                        Line {
+                            title: "缓存命中";
+                            hint: "重复的历史和截图，便宜很多。占全部输入的 " + root.usage-hit;
+                            Value { text: root.usage-cached; }
+                        }
+                        Line {
+                            title: "输出";
+                            hint: "模型写的内容，单价最高";
+                            Value { text: root.usage-output; }
+                        }
+                    }
+                }
+
+                // ========== 个人手册 ==========
+                if root.page == SettingsPage.playbook: VerticalLayout {
+                    padding-left: 26px;
+                    padding-right: 26px;
+                    padding-bottom: 14px;
+                    spacing: 14px;
+                    PageHeader {
+                        title: "个人手册";
+                        subtitle: "用自己的话教 Agent 怎么用你的电脑，比如常用软件、习惯和注意事项";
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        editor := AreaField {
+                            width: 100%;
+                            height: 100%;
+                            background: Theme.card;
+                            label: "个人手册";
+                            text <=> root.playbook-text;
+                            placeholder: "每条一行，例如：\n- 我常用的浏览器是 Chrome，不要用 Safari\n- 打开公司内网前先连 VPN：聚焦搜索 EasyConnect，点「连接」\n- 项目都在 ~/work_space 下，用 IntelliJ IDEA 打开\n- 发微信消息前一定先让我确认";
+                            init => { self.focus(); }
+                        }
+                    }
+                    Note {
+                        text: (root.playbook-text == "" ? "还没有内容" : "共 " + root.playbook-text.character-count + " 字") + "。每次对话都会发给模型，写得简短些更好；不想发的内容可以包在 <!-- 和 --> 之间";
+                    }
+                }
+
+                // ========== 系统权限 ==========
+                if root.page == SettingsPage.permission: Page {
+                    title: "系统权限";
+                    subtitle: "授权给启动本程序的应用。改动后如果没有生效，重启本程序";
+                    Card {
+                        Line {
+                            first: true;
+                            title: "辅助功能";
+                            hint: "操作鼠标键盘、读取界面元素";
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: end;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: root.accessibility-ok ? "已授权" : "未授权"; ok: root.accessibility-ok; }
+                                }
+                                if !root.accessibility-ok: Btn { text: "去授权"; clicked => { root.open-privacy("Privacy_Accessibility"); } }
+                            }
+                        }
+                        Line {
+                            title: "屏幕录制";
+                            hint: "截图，让 Agent 看到屏幕";
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: end;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: root.screen-recording-ok ? "已授权" : "未授权"; ok: root.screen-recording-ok; }
+                                }
+                                if !root.screen-recording-ok: Btn { text: "去授权"; clicked => { root.open-privacy("Privacy_ScreenCapture"); } }
+                            }
+                        }
+                        Line {
+                            title: "麦克风";
+                            hint: "按住快捷键说话时录音，不用语音可以不给";
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: end;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Pill { text: root.microphone-ok ? "已授权" : "未授权"; ok: root.microphone-ok; }
+                                }
+                                if !root.microphone-ok: Btn { text: "去授权"; clicked => { root.request-microphone(); } }
+                            }
+                        }
+                    }
+                }
+
+                // ========== 高级 ==========
+                if root.page == SettingsPage.advanced: Page {
+                    title: "高级";
+                    subtitle: "默认值适合大多数情况";
+                    Card {
+                        title: "启动";
+                        Line {
+                            first: true;
+                            title: "开机自动启动";
+                            hint: root.autostart-hint;
+                            Switch { label: "开机自动启动"; checked <=> root.autostart; enabled: root.autostart-available; }
+                        }
+                    }
+                    Card {
+                        title: "执行任务";
+                        Line {
+                            first: true;
+                            title: "单个任务最多执行";
+                            hint: "到了就停下，防止一直循环";
+                            control-width: 130px;
+                            Field { label: "单个任务最多执行"; text <=> root.max-steps; number: true; suffix: "步"; }
+                        }
+                        Line {
+                            title: "动作后等待";
+                            hint: "等界面稳定后再看下一步";
+                            control-width: 130px;
+                            Field { label: "动作后等待"; text <=> root.settle-ms; number: true; suffix: "毫秒"; }
+                        }
+                        Line {
+                            title: "截图最长边";
+                            hint: "越大越清楚，也越贵";
+                            control-width: 130px;
+                            Field { label: "截图最长边"; text <=> root.screenshot-edge; number: true; suffix: "像素"; }
+                        }
+                    }
+                    Card {
+                        title: "记忆";
+                        Line {
+                            first: true;
+                            title: "自动压缩历史";
+                            hint: "上下文用到这个比例时总结成摘要。调低更省钱，但记得的内容更少";
+                            control-width: 130px;
+                            Field { label: "自动压缩历史"; text <=> root.compact-percent; number: true; suffix: "%"; }
+                        }
+                        Line {
+                            title: "数据目录";
+                            hint: root.data-dir;
+                            Btn { text: "打开"; clicked => { root.open-data-dir(); } }
+                        }
+                    }
+                }
+            }
+
+            // ========== 底栏 ==========
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+            HorizontalLayout {
+                padding: 14px;
+                padding-left: 26px;
+                padding-right: 26px;
+                spacing: 10px;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    if root.status != "": VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            size: 16px;
+                            source: root.status-ok ? @image-url("icons/check.svg") : @image-url("icons/alert.svg");
+                            colorize: root.status-ok ? Theme.ok : Theme.bad;
+                        }
+                    }
+                    Text {
+                        text: root.status;
+                        color: root.status-ok ? Theme.text-dim : Theme.bad;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        if root.page == SettingsPage.mcp: Btn {
+                            text: "测试连接";
+                            enabled: !root.busy;
+                            clicked => { root.mcp-test(); }
+                        }
+                        if root.page == SettingsPage.mcp: Btn {
+                            text: "保存此服务";
+                            primary: true;
+                            enabled: !root.busy;
+                            clicked => { root.mcp-save(); }
+                        }
+                        if root.page != SettingsPage.mcp: Btn {
+                            text: "取消";
+                            clicked => { root.cancel(); }
+                        }
+                        if root.page != SettingsPage.mcp: Btn {
+                            text: "保存";
+                            primary: true;
+                            enabled: !root.busy;
+                            clicked => { root.save(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

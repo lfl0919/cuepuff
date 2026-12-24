@@ -1,0 +1,27 @@
+export component Main {
+    preferred-width: 380px;
+    preferred-height: 440px;
+    property <int> status: Host.revision >= 0 ? Host.status("bill") : 0;
+    // 文件读好了就交给脚本统计
+    changed status => { if (root.status == 200) { Host.run("summarize", Host.text("bill")); } }
+    Rectangle { background: #1e1e26; }
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text { text: "记账统计"; color: white; font-size: 20px; font-weight: 700; }
+        Rectangle {
+            height: 38px;
+            border-radius: 9px;
+            background: pick.has-hover ? #7c7ff0 : #6366f1;
+            Text { text: "选择账单（CSV）"; color: white; font-size: 14px; }
+            pick := TouchArea { mouse-cursor: pointer; clicked => { Host.pick-file("bill", "csv,txt"); } }
+        }
+        Text { text: Host.script-error != "" ? Host.script-error : Host.recall("title"); color: Host.script-error != "" ? #f87171 : #a1a1aa; font-size: 13px; wrap: word-wrap; }
+        for row[i] in Host.list("rows"): Rectangle {
+            height: 30px;
+            Rectangle { x: 0px; width: parent.width * Host.list("share")[i].to-float(); border-radius: 6px; background: #8b8ff830; }
+            Text { x: 10px; text: row; color: white; font-size: 14px; }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

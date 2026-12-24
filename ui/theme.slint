@@ -1,0 +1,31 @@
+// 设置窗口的配色。深浅色跟随系统，强调色和应用图标的底色一致。
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <color> window: dark ? #17171d : #f5f5f9;
+    out property <color> sidebar: dark ? #1e1e26 : #ebebf2;
+    out property <color> card: dark ? #22222b : #ffffff;
+    out property <color> card-border: dark ? #ffffff14 : #00000012;
+    out property <color> divider: dark ? #ffffff0f : #0000000d;
+    out property <color> field: dark ? #ffffff0f : #0000000a;
+    out property <color> field-border: dark ? #ffffff1c : #0000001a;
+    out property <color> hover: dark ? #ffffff14 : #0000000d;
+    out property <color> popup: dark ? #2c2c37 : #ffffff;
+
+    out property <color> text: dark ? #f4f4f6 : #1d1d24;
+    out property <color> text-dim: dark ? #9c9cab : #6d6d7a;
+    out property <color> text-faint: dark ? #6f6f7d : #a0a0ac;
+
+    out property <color> accent: dark ? #8b8ff8 : #6366f1;
+    out property <color> accent-soft: dark ? #8b8ff82e : #6366f11c;
+    out property <brush> gradient: @linear-gradient(120deg, #6d78f5 0%, #a56bf0 100%);
+
+    out property <color> ok: dark ? #4ade80 : #15924a;
+    out property <color> ok-soft: dark ? #4ade8024 : #16a34a1c;
+    out property <color> bad: dark ? #f87171 : #d32f2f;
+    out property <color> bad-soft: dark ? #f8717124 : #dc262617;
+    out property <color> warn: dark ? #fbbf24 : #b45309;
+    out property <color> warn-soft: dark ? #fbbf2422 : #f59e0b22;
+}

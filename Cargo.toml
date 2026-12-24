@@ -1,0 +1,65 @@
+[package]
+name = "desk-agent"
+version = "0.1.0"
+edition = "2024"
+description = "A desktop assistant that works your computer for you"
+license = "GPL-3.0-only"
+homepage = "https://cuepuff.com"
+repository = "https://github.com/lfl0919/cuepuff"
+
+[dependencies]
+anyhow = "1.0.104"
+arboard = "3.7.0"
+async-trait = "0.1.92"
+base64 = "0.23.1"
+chrono = "0.4.45"
+cpal = "0.18.2"
+directories = "6.0.0"
+encoding_rs = "0.8"
+enigo = "0.6.1"
+global-hotkey = "0.10.0"
+image = "0.25.10"
+pollster = "1.0.3"
+rfd = { version = "0.18", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
+rmcp = { version = "3.11.0", default-features = false, features = ["client", "reqwest", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+rquickjs = "0.15"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+slint = { version = "1.18.1", features = ["unstable-winit-030"] }
+slint-interpreter = "1.18.1"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = "0.7.20"
+toml = "1.2.1"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+tray-icon = "0.26.1"
+whisper-rs = "0.16.0"
+xcap = "0.9.10"
+
+[build-dependencies]
+slint-build = "1.18.1"
+
+# Whisper 的推理循环在 debug 下慢几十倍，始终优化
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3
+
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16.0", features = ["metal"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "libc", "NSAttributedString", "NSBitmapImageRep", "NSColor", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSStringDrawing", "NSEvent", "NSResponder", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-application-services = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "AVPlayer", "AVPlayerItem", "block2", "objc2-core-foundation", "objc2-core-media"] }
+objc2-av-kit = { version = "0.3", default-features = false, features = ["std", "AVPlayerView", "objc2-app-kit", "objc2-av-foundation"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime"] }
+objc2-core-foundation = "0.3"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSError", "NSData", "NSDictionary", "NSNotification", "NSOperation", "NSURL", "NSValue", "NSGeometry", "block2", "objc2-core-foundation"] }
+security-framework = { version = "3", default-features = false }
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+uiautomation = "0.25"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }

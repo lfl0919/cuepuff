@@ -1,0 +1,300 @@
+// Siri 式极简界面（需求 §2）：只有 4 种状态，没有聊天记录，不显示执行步骤。
+//   input   —— 胶囊形输入条
+//   running —— 小泡芙轻轻摇晃（不出现在截图中、鼠标可穿透）
+//   result  —— 一句话结果气泡，数秒后自动消失
+//   confirm —— 危险操作的一句话确认
+
+import { Puff, PuffMood } from "puff.slint";
+
+export { SettingsWindow, SettingsPage, PresetItem, McpItem, ToolItem, UsageTile } from "settings.slint";
+export { Theme } from "theme.slint";
+export { UsageBar } from "widgets.slint";
+export { MediaViewer } from "viewer.slint";
+
+export enum Mode { input, running, result, confirm }
+// 输入条的语音状态：无 / 正在听 / 正在转文字
+export enum VoiceState { off, listening, transcribing }
+
+component Pill inherits Rectangle {
+    // 出现的进度：0 看不见，1 完全显示
+    in property <float> presence: 1;
+    opacity: root.presence;
+    transform-scale: 0.96 + 0.04 * root.presence;
+    border-radius: self.height / 2;
+    background: #1c1c22f2;
+    border-width: 1px;
+    border-color: #ffffff1f;
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    height: 32px;
+    border-radius: 16px;
+    background: area.has-hover
+        ? (primary ? #f87171 : #ffffff2a)
+        : (primary ? #ef4444 : #ffffff1a);
+    label := Text {
+        text: root.text;
+        color: white;
+        font-size: 14px;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AgentWindow inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    title: "CuePuff";
+    default-font-size: 16px;
+
+    in property <Mode> mode: Mode.input;
+    in property <string> message;
+    in property <bool> result-ok: true;
+    in-out property <string> query;
+    // 任务进行中，此时输入的是插话
+    in property <bool> busy;
+    in property <VoiceState> voice: VoiceState.off;
+    in property <float> voice-level;
+
+    // 出现 / 消失的过渡：窗口显示后置为 true，隐藏前先置为 false 等它淡出
+    in property <bool> open;
+    // 切换状态时窗口会换位置和大小：先立即变透明，不播淡出
+    in property <bool> snap;
+    out property <float> presence: root.open ? 1 : 0;
+    animate presence { duration: root.snap ? 0ms : root.open ? 160ms : 120ms; easing: ease-out; }
+    // 办好了：泡芙「噗」地弹一下
+    property <float> pop: root.open && root.mode == Mode.result ? 1 : 0;
+    animate pop { duration: root.open ? 700ms : 0ms; easing: ease-out-elastic; }
+
+    callback submit(string);
+    callback dismiss();
+    callback open-settings();
+    callback confirm-reply(bool);
+
+    public function focus-input() {
+        input.focus();
+        input.select-all();
+    }
+
+    public function focus-confirm() {
+        confirm-scope.focus();
+    }
+
+    // ① 输入态
+    Pill {
+        visible: root.mode == Mode.input;
+        presence: root.presence;
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+
+        FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.dismiss();
+                    return accept;
+                }
+                return reject;
+            }
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Puff {
+                        size: 42px;
+                        active: root.open && root.mode == Mode.input;
+                        mood: root.voice == VoiceState.listening ? PuffMood.listening
+                            : root.voice == VoiceState.transcribing ? PuffMood.thinking
+                            : PuffMood.idle;
+                        level: root.voice-level;
+                    }
+                }
+
+                input := TextInput {
+                    text <=> root.query;
+                    color: #f4f4f5;
+                    font-size: 20px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    read-only: root.voice != VoiceState.off;
+                    accepted => {
+                        if (self.text != "") {
+                            root.submit(self.text);
+                        }
+                    }
+                }
+
+                // 打开设置：程序没有 Dock 图标，菜单栏图标多了也不好找
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: gear.has-hover ? #ffffff1f : transparent;
+                        // 说话时不需要，也避免松手前误点
+                        visible: root.voice == VoiceState.off;
+                        accessible-role: button;
+                        accessible-label: "设置";
+                        accessible-action-default => { root.open-settings(); }
+                        Image {
+                            width: 20px;
+                            height: 20px;
+                            source: @image-url("icons/gear.svg");
+                            colorize: gear.has-hover ? #f4f4f5 : #8b8b96;
+                        }
+                        gear := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-settings(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 占位提示
+        // 输入法组字时（拼音还没上屏）text 仍为空，要同时判断 preedit-text，否则占位文字会和拼音重叠
+        if root.query == "" && input.preedit-text == "": Text {
+            x: 66px;
+            text: root.voice == VoiceState.listening ? "正在听，松开发送"
+                : root.voice == VoiceState.transcribing ? "正在识别…"
+                : root.busy ? "要补充或纠正什么？"
+                : "想让我做什么？";
+            color: #a1a1aa;
+            font-size: 20px;
+            vertical-alignment: center;
+        }
+    }
+
+    // ② 执行态：只有一个小泡芙
+    if root.mode == Mode.running: Puff {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: 52px;
+        active: root.open;
+        mood: PuffMood.busy;
+        opacity: root.presence;
+    }
+
+    // ③ 结果态
+    Pill {
+        visible: root.mode == Mode.result;
+        presence: root.presence;
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        border-radius: 22px;
+
+        HorizontalLayout {
+            padding-left: root.result-ok ? 12px : 20px;
+            padding-right: 20px;
+            spacing: 12px;
+
+            if root.result-ok: VerticalLayout {
+                alignment: center;
+                Puff {
+                    size: 42px;
+                    active: root.open;
+                    mood: PuffMood.happy;
+                    pop: root.pop;
+                }
+            }
+
+            // 没办成时不用笑脸
+            if !root.result-ok: Text {
+                text: "!";
+                color: #fbbf24;
+                horizontal-stretch: 0;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: root.message;
+                color: #f4f4f5;
+                font-size: 17px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
+        TouchArea {
+            clicked => { root.dismiss(); }
+        }
+    }
+
+    // ④ 确认态
+    Pill {
+        visible: root.mode == Mode.confirm;
+        presence: root.presence;
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        border-radius: 22px;
+
+        confirm-scope := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.Return) {
+                    root.confirm-reply(true);
+                    return accept;
+                }
+                if (event.text == Key.Escape) {
+                    root.confirm-reply(false);
+                    return accept;
+                }
+                return reject;
+            }
+
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "⚠";
+                    color: #fbbf24;
+                    font-size: 20px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.message;
+                    color: #f4f4f5;
+                    font-size: 17px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: "取消";
+                    clicked => { root.confirm-reply(false); }
+                }
+
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: "确认";
+                    primary: true;
+                    clicked => { root.confirm-reply(true); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,33 @@
+export component Main {
+    preferred-width: 340px;
+    preferred-height: 420px;
+    function add() {
+        if (!input.text.is-empty) {
+            Host.list-add("text", input.text);
+            Host.list-add("done", "");
+            input.text = "";
+        }
+    }
+    Rectangle { background: #1e1e26; }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        Text { text: "待办"; color: white; font-size: 20px; font-weight: 700; }
+        Rectangle {
+            height: 36px;
+            border-radius: 8px;
+            background: #ffffff18;
+            input := TextInput { x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center; color: white; font-size: 14px; accepted => { root.add(); } }
+        }
+        for item[i] in Host.list("text"): Rectangle {
+            height: 34px;
+            property <bool> done: Host.list("done")[i] == "1";
+            Text { x: 30px; text: item; color: parent.done ? #888 : white; font-size: 14px; }
+            Text { x: 4px; text: parent.done ? "✓" : "○"; color: #8b8ff8; font-size: 16px; }
+            TouchArea { clicked => { Host.list-set("done", i, parent.done ? "" : "1"); } }
+            Text { x: parent.width - 20px; text: "×"; color: #f87171; font-size: 16px; }
+            TouchArea { x: parent.width - 30px; width: 30px; clicked => { Host.list-remove("text", i); Host.list-remove("done", i); } }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

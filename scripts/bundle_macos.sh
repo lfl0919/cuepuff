@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# 打包 macOS 应用：dist/CuePuff.app
+# 应用标识和可执行文件名仍是 desk-agent：换掉会丢失系统权限、钥匙串里的 Key 和已有数据。
+#
+# 默认用临时签名（ad-hoc）。系统按签名记住权限，临时签名每次打包都会变，
+# 所以重新打包后要重新授权「辅助功能」「屏幕录制」「麦克风」。
+# 有固定的签名证书时这样用，权限就能一直保留（证书名用 security find-identity -v -p codesigning 查看）：
+#   SIGN_IDENTITY="证书名" ./scripts/bundle_macos.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export MACOSX_DEPLOYMENT_TARGET=13.0
+cargo build --release
+
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+APP=dist/CuePuff.app
+# 改名前的旧包标识相同，留着会让系统分不清该打开哪个
+rm -rf "$APP" dist/desk-agent.app
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp target/release/desk-agent "$APP/Contents/MacOS/"
+cp assets/icon.icns "$APP/Contents/Resources/"
+sed "s/__VERSION__/$VERSION/" assets/Info.plist > "$APP/Contents/Info.plist"
+plutil -lint -s "$APP/Contents/Info.plist"
+
+codesign --force --sign "${SIGN_IDENTITY:--}" --identifier com.desk-agent.desk-agent "$APP"
+codesign --verify --strict "$APP"
+echo "已生成 ${APP}（$(du -sh "$APP" | cut -f1 | tr -d ' ')）"

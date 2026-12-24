@@ -1,0 +1,77 @@
+// 小泡芙：对话框里的形象，用盖子和表情表示现在在做什么（需求 §2.1）。
+// 各层 SVG 画布相同（432×432），叠在一起；动画只移动、旋转、缩放图层，不重新绘制图形。
+
+export enum PuffMood { idle, listening, thinking, busy, happy }
+
+component Layer inherits Image {
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+}
+
+export component Puff inherits Rectangle {
+    in property <length> size: 42px;
+    in property <PuffMood> mood;
+    // 说话音量 0~1，只在 listening 时使用
+    in property <float> level;
+    // 冒出来的进度 0→1，只在 happy 时使用
+    in property <float> pop: 1;
+    // 不显示时停掉计时器，后台不耗电
+    in property <bool> active: true;
+
+    // 盖子往下盖多少（画布单位）：平时半合，说话时随音量掀开，办好了完全掀开
+    property <float> lid: mood == PuffMood.listening ? 20 - 52 * root.level
+        : mood == PuffMood.happy ? 26 * (1 - root.pop)
+        : mood == PuffMood.busy ? 10
+        : 26;
+    property <float> smooth-lid: lid;
+    animate smooth-lid { duration: root.mood == PuffMood.happy ? 0ms : 90ms; }
+
+    property <bool> blink;
+    // 眨眼、摇晃都由计时器一下一下推进：两次动作之间画面静止，不需要重绘
+    property <int> step;
+    property <angle> tilt: mood != PuffMood.busy || step >= 4 ? 0deg : mod(step, 2) == 0 ? -7deg : 7deg;
+    animate tilt { duration: 700ms; easing: ease-in-out; }
+
+    width: size;
+    height: size;
+
+    Timer {
+        interval: root.mood == PuffMood.busy ? 700ms : 600ms;
+        running: root.active && root.mood != PuffMood.listening;
+        triggered => {
+            root.step = mod(root.step + 1, 6);
+            if (root.step == 5) { root.blink = true; }
+        }
+    }
+    Timer {
+        interval: 130ms;
+        running: root.active && root.blink;
+        triggered => { root.blink = false; }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        transform-origin: { x: self.width / 2, y: self.height * 0.93 };
+        transform-rotation: root.tilt;
+        transform-scale-x: root.mood == PuffMood.happy ? 0.8 + 0.2 * root.pop : 1;
+        transform-scale-y: root.mood == PuffMood.happy ? 0.65 + 0.35 * root.pop : 1;
+
+        Layer { source: @image-url("icons/puff-body.svg"); }
+        Layer {
+            source: @image-url("icons/puff-eyes.svg");
+            // 想事情时眼睛往上看
+            y: root.mood == PuffMood.thinking ? -0.02 * root.size : 0;
+            transform-origin: { x: self.width / 2, y: self.height * 0.542 };
+            transform-scale-y: root.blink ? 0.1 : 1;
+            animate transform-scale-y { duration: 70ms; }
+        }
+        Layer { source: root.mood == PuffMood.happy ? @image-url("icons/puff-laugh.svg") : @image-url("icons/puff-smile.svg"); }
+        Layer {
+            y: root.smooth-lid / 432 * root.size;
+            source: @image-url("icons/puff-lid.svg");
+        }
+    }
+}

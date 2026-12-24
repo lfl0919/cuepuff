@@ -1,0 +1,54 @@
+// 示例：「北京现在天气怎么样，做个卡片」→ render_ui(mode: panel)
+// 联网 = Host.fetch 发请求，Host.json 取值；引用 Host.revision 让绑定在响应到达后刷新
+export component Main {
+    preferred-width: 300px;
+    preferred-height: 170px;
+
+    property <bool> loaded: Host.revision > 0 && Host.status("weather") == 200;
+    property <string> temp: Host.revision > 0 ? Host.json("weather", "/current/temperature_2m") : "";
+    property <string> wind: Host.revision > 0 ? Host.json("weather", "/current/wind_speed_10m") : "";
+
+    function refresh() {
+        Host.fetch("weather", "GET", "https://api.open-meteo.com/v1/forecast?latitude=39.90&longitude=116.40&current=temperature_2m,wind_speed_10m", "", "");
+    }
+
+    init => {
+        root.refresh();
+    }
+
+    Timer {
+        interval: 600s;
+        running: true;
+        triggered => {
+            root.refresh();
+        }
+    }
+
+    Rectangle {
+        background: @linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%);
+    }
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 6px;
+
+        Text {
+            text: "北京 · 现在";
+            color: #93c5fd;
+            font-size: 14px;
+        }
+
+        Text {
+            text: root.loaded ? root.temp + "°C" : (Host.revision > 0 ? "获取失败" : "加载中…");
+            color: white;
+            font-size: 46px;
+            font-weight: 700;
+        }
+
+        Text {
+            text: root.loaded ? "风速 " + root.wind + " km/h" : "";
+            color: #cbd5e1;
+            font-size: 14px;
+        }
+    }
+}
