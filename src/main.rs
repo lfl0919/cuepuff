@@ -1,3 +1,6 @@
+
+// Windows 发布版不弹出命令行窗口
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod a11y;
 mod agent;
 mod canvas;
@@ -159,13 +162,13 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// 终端启动时输出到终端；双击 .app 启动时没有终端，写到数据目录的 desk-agent.log（每次启动重新开始）
+/// 终端启动时输出到终端；双击 .app 启动时没有终端（Windows 发布版始终没有），写到数据目录的 desk-agent.log（每次启动重新开始）
 fn init_logging(paths: Option<&Paths>) {
     let level =
         if std::env::var_os("DESK_AGENT_DEBUG_LOG").is_some() { tracing::Level::DEBUG } else { tracing::Level::INFO };
     let builder = tracing_subscriber::fmt().with_target(false).with_max_level(level);
     let file = paths
-        .filter(|_| platform::is_bundled())
+        .filter(|_| platform::is_bundled() || cfg!(all(windows, not(debug_assertions))))
         .and_then(|p| std::fs::File::create(p.data_dir.join("desk-agent.log")).ok());
     match file {
         Some(f) => builder.with_ansi(false).with_writer(std::sync::Mutex::new(f)).init(),

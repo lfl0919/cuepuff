@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 语音库不按编译机的 CPU 优化，否则在别的电脑上会崩溃
+      GGML_NATIVE: "OFF"
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
+      - name: Build
+        run: |
+          set -o pipefail
+          cargo build --release --locked 2>&1 | tee build.log
+      - name: Test
+        run: |
+          set -o pipefail
+          cargo test --release --bins --locked 2>&1 | tee test.log
+      - name: Report errors
+        if: failure()
+        run: python scripts/ci_report.py build.log test.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CuePuff-windows-x64
+          path: |
+            target/release/desk-agent.exe
+            LICENSE
+          if-no-files-found: error

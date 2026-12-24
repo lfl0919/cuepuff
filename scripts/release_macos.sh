@@ -3,6 +3,7 @@
 #
 # 和日常打包（bundle_macos.sh）的区别：
 # - 抹掉程序里的本机路径；
+# - 语音库不按本机 CPU 优化，所有 Apple 芯片都能用；
 # - 默认用临时签名。不要用 "Apple Development" 证书，它会把证书里的邮箱公开。
 #   有 "Developer ID Application" 证书时用 SIGN_IDENTITY 指定（之后还要公证，这里没有做）。
 set -euo pipefail
@@ -18,6 +19,8 @@ CARGO="${CARGO_HOME:-$HOME/.cargo}" RUST="$(rustc --print sysroot)"
 export RUSTFLAGS="--remap-path-prefix=$PWD=cuepuff --remap-path-prefix=$CARGO=cargo --remap-path-prefix=$RUST=rust"
 MAP="-ffile-prefix-map=$PWD=cuepuff -ffile-prefix-map=$CARGO=cargo"
 export CFLAGS="$MAP" CXXFLAGS="$MAP"
+# whisper.cpp 默认按本机 CPU 优化，在 M4 上编出的程序到 M1 上一说话就会崩溃。固定用 M1 就有的指令
+export GGML_NATIVE=OFF GGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
@@ -29,6 +32,9 @@ APP="$OUT_DIR/CuePuff.app"
 # grep -c 在没有匹配时返回非零
 LEAKS="$(strings -a "$APP/Contents/MacOS/desk-agent" | grep -cF "$HOME" || true)"
 [ "$LEAKS" = 0 ] || { echo "程序里还有 $LEAKS 处本机路径" >&2; exit 1; }
+
+grep -rqE -e "-mcpu=native|\+sme|\+i8mm" "$CARGO_TARGET_DIR"/release/build/whisper-rs-sys-*/out/build --include=flags.make \
+    && { echo "语音库用了只有新芯片才支持的指令" >&2; exit 1; }
 
 DMG="$OUT_DIR/CuePuff-$VERSION-macos-arm64.dmg"
 STAGE="$(mktemp -d)"

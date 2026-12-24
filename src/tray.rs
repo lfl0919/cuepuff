@@ -31,17 +31,21 @@ pub fn create(on_action: impl Fn(TrayAction) + Send + Sync + 'static) -> Result<
         }
     }));
 
-    let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_icon_templated(icon()?)
-        .with_tooltip("CuePuff")
-        .build()?;
-    Ok(tray)
+    let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("CuePuff");
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_templated(icon()?);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_icon(icon()?);
+    Ok(builder.build()?)
 }
 
-/// 泡芙轮廓（模板图标，macOS 会按菜单栏明暗自动着色）。由 assets/tray.svg 导出
+/// macOS 用单色轮廓（模板图标，按菜单栏明暗自动着色），由 assets/tray.svg 导出；其他系统用彩色图标
 fn icon() -> Result<Icon> {
-    let image = image::load_from_memory(include_bytes!("../assets/tray.png"))?.into_rgba8();
+    #[cfg(target_os = "macos")]
+    let png = include_bytes!("../assets/tray.png");
+    #[cfg(not(target_os = "macos"))]
+    let png = include_bytes!("../assets/tray-windows.png");
+    let image = image::load_from_memory(png)?.into_rgba8();
     let (width, height) = image.dimensions();
     Ok(Icon::from_rgba(image.into_raw(), width, height)?)
 }

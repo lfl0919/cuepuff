@@ -20,6 +20,7 @@ impl Rect {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Area {
     Window(String),
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MenuBar,
     Menu(String),
     /// macOS 的 Dock / Windows 的任务栏
