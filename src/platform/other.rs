@@ -1,9 +1,7 @@
-//! Windows 实现在 P3 阶段完成，目前保证能编译。
+//! 还没有实现的平台能力。Windows 只用到其中一部分，其余在 `windows.rs`。
 
-/// TODO(P3)：记录 GetForegroundWindow 的窗口句柄。
 pub fn remember_frontmost_app() {}
 
-/// TODO(P3)：SetForegroundWindow 还给之前的窗口。
 pub fn restore_frontmost_app() {}
 
 /// Windows 上不需要额外授权
@@ -24,7 +22,6 @@ pub fn microphone() -> super::Microphone {
 
 pub fn request_microphone() {}
 
-/// TODO(P3)：写入当前用户的启动项
 pub fn autostart() -> super::Autostart {
     super::Autostart::Unavailable
 }
@@ -39,12 +36,10 @@ pub fn is_bundled() -> bool {
 
 pub fn request_accessibility() {}
 
-/// TODO(P3)：用 DirectWrite 画彩色 emoji
 pub fn draw_emoji(_text: &str) -> Option<super::Bitmap> {
     None
 }
 
-/// TODO(P3)：GetCursorPos，并换算为逻辑坐标
 pub fn mouse_position() -> Option<(f64, f64)> {
     None
 }
@@ -79,7 +74,6 @@ impl VideoWindow {
     pub fn set_aspect(&self, _: f64, _: f64) {}
 }
 
-/// TODO(P3)：SetWindowPos(HWND_TOP, SWP_NOACTIVATE)
 pub fn order_front(window: &slint::winit_030::winit::window::Window) {
     window.focus_window();
 }

@@ -176,7 +176,11 @@ impl App {
         w.set_autostart_available(autostart != Autostart::Unavailable);
         w.set_autostart_hint(
             match autostart {
-                Autostart::NeedsApproval => "被系统关掉了：请在 系统设置 → 通用 → 登录项 中允许 CuePuff",
+                Autostart::NeedsApproval => if cfg!(windows) {
+                    "被系统关掉了：请在 任务管理器 → 启动应用 中启用 CuePuff"
+                } else {
+                    "被系统关掉了：请在 系统设置 → 通用 → 登录项 中允许 CuePuff"
+                },
                 Autostart::Unavailable => "打包成应用后才能设置",
                 _ => "登录电脑后自动在菜单栏运行",
             }
@@ -185,7 +189,7 @@ impl App {
 
         self.fill_toolbox(w);
         fill_usage(w, &self.store);
-        w.set_key_hint(if crate::secret::enabled() { "保存在系统钥匙串里" } else { "" }.into());
+        w.set_key_hint(if crate::secret::enabled() { if cfg!(windows) { "保存在 Windows 凭据管理器里" } else { "保存在系统钥匙串里" } } else { "" }.into());
 
         // MCP 页默认选中第一个服务
         let first = self.store.list_mcp_servers().ok().and_then(|s| s.first().map(|s| s.config.name.clone()));

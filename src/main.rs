@@ -168,7 +168,7 @@ fn init_logging(paths: Option<&Paths>) {
         if std::env::var_os("DESK_AGENT_DEBUG_LOG").is_some() { tracing::Level::DEBUG } else { tracing::Level::INFO };
     let builder = tracing_subscriber::fmt().with_target(false).with_max_level(level);
     let file = paths
-        .filter(|_| platform::is_bundled() || cfg!(all(windows, not(debug_assertions))))
+        .filter(|_| platform::is_bundled())
         .and_then(|p| std::fs::File::create(p.data_dir.join("desk-agent.log")).ok());
     match file {
         Some(f) => builder.with_ansi(false).with_writer(std::sync::Mutex::new(f)).init(),

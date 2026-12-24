@@ -102,7 +102,7 @@
 - 按 Esc、关掉窗口表示不想继续；10 分钟没选自动关闭；紧急停止会一并关闭。
 - 界面代码是模型写的，**没有真实的点击或按键时，`Host.answer` 会被忽略**，防止它替用户做决定。
 - 不能代替 §7 的危险操作确认。
-- 画面里的图案用程序提供的 `Emoji` 元素（由系统画成图片）：渲染库画不出约 46px 以上的彩色字形，会直接空白。Windows 版待实现。
+- 画面里的图案用程序提供的 `Emoji` 元素（由系统画成图片）：渲染库画不出约 46px 以上的彩色字形，会直接空白。Windows 用 DirectWrite。
 
 ### 2.5 在桌面上展示东西
 
@@ -460,6 +460,8 @@ Agent 可以连接其他 MCP（Model Context Protocol）服务，使用它们提
 - 调试：`DESK_AGENT_DEBUG_LOG=1` 输出调试日志；设置环境变量 `DESK_AGENT_HOME=<目录>` 时，配置和数据都放到该目录，不影响正在使用的数据；`DESK_AGENT_DEBUG_CAPTURE=1` 让程序自身窗口可以被截图；`DESK_AGENT_DEBUG_RUN=<指令>` 启动后自动执行指令，多条用 `||` 隔开依次执行，`指令 >> 插话` 在执行中途插一句；`DESK_AGENT_DEBUG_SETTINGS=open|test|save` 自动打开设置窗口，也可以写页名和主题，如 `voice:light`；`DESK_AGENT_DEBUG_VOICE=<16 位 WAV 文件>` 把文件当作麦克风录音走一遍语音流程。
 - 打包：`./scripts/bundle_macos.sh` 生成 `dist/CuePuff.app`（发布版、只在菜单栏显示、含麦克风用途说明）。默认临时签名，重新打包后需要重新授权系统权限；用 `SIGN_IDENTITY=<证书名>` 指定固定证书可以一直保留权限。不做公证，只供本机使用。
 - 公开发布：`./scripts/release_macos.sh` 生成 `dist/release/CuePuff-<版本>-macos-arm64.dmg` 和校验值。它抹掉程序里的本机路径、附上第三方许可证，并拒绝用 Apple Development 证书签名（证书里的邮箱会被所有下载的人看到）。默认临时签名、未公证，用户首次打开要手动放行。
+- 发布新版本：改 `Cargo.toml` 的版本号，在 `docs/releases/v<版本>.md` 写好说明，再推送同名标签（如 `v0.1.0`），GitHub Actions 会编译并发布（`.github/workflows/release.yml`）。
+- 每次推送到 `main`，GitHub Actions 会在 Windows 上编译并跑测试（`.github/workflows/build.yml`），产物在该次运行页面下载。
 - 开机自动启动：设置窗口「高级」页，使用系统登录项（`SMAppService`），只有打包后的应用可用。
 - 打包后没有终端，日志写到数据目录的 `desk-agent.log`，每次启动重新开始。
 - 构建依赖：`whisper-rs` 需要 **cmake**（`brew install cmake`，本机已安装）；Windows 需 MSVC + CMake + LLVM。

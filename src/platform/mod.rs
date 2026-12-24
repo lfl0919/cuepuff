@@ -47,7 +47,13 @@ pub use macos_video::VideoWindow;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+
 #[cfg(not(target_os = "macos"))]
+#[cfg_attr(windows, allow(dead_code))]
 mod other;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub use other::*;

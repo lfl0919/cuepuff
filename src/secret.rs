@@ -1,4 +1,4 @@
-//! API Key 存进系统钥匙串，配置文件里不留明文。
+//! API Key 存进系统钥匙串（Windows 上是凭据管理器），配置文件里不留明文。
 //!
 //! 指定了 `DESK_AGENT_HOME` 的调试实例不碰钥匙串，Key 仍在它自己的配置文件里。
 //! 钥匙串不可用时也退回配置文件，不会因此用不了。TODO(P3)：Windows 凭据管理器。
@@ -9,7 +9,7 @@ use std::sync::Mutex;
 static STORED: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn enabled() -> bool {
-    cfg!(target_os = "macos") && !cfg!(test) && std::env::var_os("DESK_AGENT_HOME").is_none()
+    cfg!(any(target_os = "macos", windows)) && !cfg!(test) && std::env::var_os("DESK_AGENT_HOME").is_none()
 }
 
 /// 读取保存的 Key。应用签名变化后，系统可能会先问用户是否允许。
@@ -104,7 +104,81 @@ mod backend {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows 凭据管理器。内容由系统按当前用户加密
+#[cfg(windows)]
+mod backend {
+    use windows::Win32::Foundation::{ERROR_NOT_FOUND, FILETIME};
+    use windows::Win32::Security::Credentials::{
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
+    };
+    use windows::core::{PWSTR, w};
+
+    #[cfg(not(test))]
+    const TARGET: windows::core::PCWSTR = w!("CuePuff/llm-api-key");
+    #[cfg(test)]
+    const TARGET: windows::core::PCWSTR = w!("CuePuff/unit-test");
+
+    pub fn get() -> Result<Option<String>, String> {
+        let mut found: *mut CREDENTIALW = std::ptr::null_mut();
+        // SAFETY: 成功时系统返回一块由 CredFree 释放的内存，期间只读取
+        unsafe {
+            match CredReadW(TARGET, CRED_TYPE_GENERIC, None, &mut found) {
+                Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(None),
+                Err(e) => return Err(e.message()),
+                Ok(()) => {}
+            }
+            let c = &*found;
+            let bytes = if c.CredentialBlobSize == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec()
+            };
+            CredFree(found.cast());
+            String::from_utf8(bytes).map(Some).map_err(|e| e.to_string())
+        }
+    }
+
+    pub fn set(key: &str) -> Result<(), String> {
+        let mut bytes = key.as_bytes().to_vec();
+        let mut user: Vec<u16> = "CuePuff".encode_utf16().chain([0]).collect();
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(TARGET.0.cast_mut()),
+            LastWritten: FILETIME::default(),
+            CredentialBlobSize: bytes.len() as u32,
+            CredentialBlob: bytes.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            UserName: PWSTR(user.as_mut_ptr()),
+            ..Default::default()
+        };
+        // SAFETY: 结构里的指针在调用期间都有效，系统只读取
+        unsafe { CredWriteW(&credential, 0) }.map_err(|e| e.message())
+    }
+
+    pub fn delete() -> Result<(), String> {
+        // SAFETY: 只删除本程序自己的一条凭据
+        match unsafe { CredDeleteW(TARGET, CRED_TYPE_GENERIC, None) } {
+            Err(e) if e.code() != ERROR_NOT_FOUND.to_hresult() => Err(e.message()),
+            _ => Ok(()),
+        }
+    }
+
+    /// 真实读写凭据管理器里一个测试专用的条目
+    #[test]
+    #[ignore]
+    fn credential_round_trip() {
+        delete().unwrap();
+        assert_eq!(get().unwrap(), None);
+        set("第一次").unwrap();
+        set("sk-覆盖").unwrap();
+        assert_eq!(get().unwrap().as_deref(), Some("sk-覆盖"));
+        delete().unwrap();
+        assert_eq!(get().unwrap(), None);
+        delete().unwrap();
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod backend {
     pub fn get() -> Result<Option<String>, String> {
         Ok(None)

@@ -1,0 +1,36 @@
+name: Release
+
+# 推送 v 开头的标签时，在云端编译并发布安装包
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check version
+        run: |
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || { echo "::error::标签和 Cargo.toml 的版本不一致"; exit 1; }
+          test -f "docs/releases/$GITHUB_REF_NAME.md" || { echo "::error::缺少发布说明"; exit 1; }
+      - name: Build
+        run: |
+          set -o pipefail
+          ./scripts/release_macos.sh 2>&1 | tee build.log
+      - name: Report errors
+        if: failure()
+        run: python3 scripts/ci_report.py build.log
+      - name: Publish
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/*.sha256 \
+            --verify-tag --prerelease \
+            --title "CuePuff ${GITHUB_REF_NAME#v}" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
