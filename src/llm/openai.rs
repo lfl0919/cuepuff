@@ -36,7 +36,7 @@ pub struct OpenAiProvider {
 impl OpenAiProvider {
     pub fn new(cfg: LlmConfig) -> Result<Self> {
         if cfg.api_key.is_empty() || cfg.model.is_empty() || cfg.base_url.is_empty() {
-            bail!("OpenAI 兼容接口需要在配置中填写 base_url、api_key 和 model");
+            bail!("请先选一个服务商，并填好接口地址、API Key 和模型名称");
         }
         let endpoint = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
         let http = reqwest::Client::builder().timeout(Duration::from_secs(300)).build()?;

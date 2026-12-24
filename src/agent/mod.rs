@@ -1301,7 +1301,7 @@ mod tests {
         let shots = dir.join("screenshots");
         std::fs::create_dir_all(&shots).unwrap();
         let store = Store::open(&dir.join("test.sqlite3"), &shots).unwrap();
-        let mut agent = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let mut agent = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
 
         let results: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
         let ui = {
@@ -1348,7 +1348,7 @@ mod tests {
 
         // 重启后应恢复为「摘要 + 压缩后的新消息」
         let store = Store::open(&dir.join("test.sqlite3"), &shots).unwrap();
-        let reopened = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let reopened = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
         assert_eq!(reopened.history.len(), agent.history.len());
         assert!(reopened.summary.is_some());
 
@@ -1361,7 +1361,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("desk-agent-ask-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("shots")).unwrap();
         let store = Store::open(&dir.join("t.sqlite3"), &dir.join("shots")).unwrap();
-        let mut agent = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let mut agent = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
         let call = ToolCall::RenderUi(RenderRequest {
             id: "dinner".into(),
             mode: crate::llm::UiMode::Overlay,
@@ -1409,7 +1409,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("desk-agent-toolbox-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("shots")).unwrap();
         let store = Store::open(&dir.join("t.sqlite3"), &dir.join("shots")).unwrap();
-        let mut agent = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let mut agent = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
         let shown = Mutex::new(Vec::<String>::new());
         let ui = |ev: UiEvent| {
             if let UiEvent::Render { request, reply, .. } = ev {
@@ -1448,7 +1448,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("desk-agent-talk-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("shots")).unwrap();
         let store = Store::open(&dir.join("t.sqlite3"), &dir.join("shots")).unwrap();
-        let mut agent = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let mut agent = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
         let log = Mutex::new(Vec::<(String, Instant)>::new());
         let ui = |ev: UiEvent| {
             let text = match ev {
@@ -1507,7 +1507,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("desk-agent-schedule-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("shots")).unwrap();
         let store = Store::open(&dir.join("t.sqlite3"), &dir.join("shots")).unwrap();
-        let mut agent = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let mut agent = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
         let log = Mutex::new(Vec::<(String, chrono::DateTime<Local>)>::new());
         let ui = |ev: UiEvent| {
             let text = match ev {
@@ -1585,7 +1585,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("desk-agent-mcp-agent-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("shots")).unwrap();
         let store = Store::open(&dir.join("t.sqlite3"), &dir.join("shots")).unwrap();
-        let mut agent = Agent::new(Config::default(), store, dir.join("playbook.md")).unwrap();
+        let mut agent = Agent::new(Config::mock(), store, dir.join("playbook.md")).unwrap();
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mcp_echo_server.py");
 
         let answer = Arc::new(Mutex::new(true));

@@ -41,9 +41,13 @@ CuePuff 是住在你桌面上的助手。按下快捷键，说出或打出想做
 
 暂不支持 Claude 原生接口。
 
-## 编译和运行
+## 安装
 
-目前没有现成的安装包。
+在 [Releases](https://github.com/lfl0919/cuepuff/releases) 下载适用于 Apple 芯片的 `.dmg`，打开后把 CuePuff 拖进“应用程序”。
+
+应用没有经过苹果公证，第一次打开会被系统拦住：到 **系统设置 → 隐私与安全性**，往下找到 **仍要打开**。每次更新后，需要重新授权系统权限。
+
+## 编译和运行
 
 ```bash
 ./scripts/bundle_macos.sh

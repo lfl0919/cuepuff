@@ -84,7 +84,8 @@ pub struct LlmConfig {
 impl Default for LlmConfig {
     fn default() -> Self {
         Self {
-            provider: ProviderKind::Mock,
+            // 没填地址和 Key 时算没配好，启动后会自动打开设置窗口
+            provider: ProviderKind::Openai,
             base_url: String::new(),
             api_key: String::new(),
             model: String::new(),
@@ -222,6 +223,12 @@ impl Paths {
 }
 
 impl Config {
+    /// 测试用：不调用任何模型
+    #[cfg(test)]
+    pub fn mock() -> Self {
+        Self { llm: LlmConfig { provider: ProviderKind::Mock, ..Default::default() }, ..Default::default() }
+    }
+
     /// 检查数值范围和快捷键格式（设置窗口和 Agent 修改设置时共用）
     pub fn validate(&self) -> Result<(), String> {
         fn in_range(v: u64, lo: u64, hi: u64, name: &str) -> Result<(), String> {
@@ -274,5 +281,16 @@ impl Config {
             }
         }
         Ok(cfg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 新用户的默认配置必须算「没配好」，否则启动后不会打开设置窗口
+    #[test]
+    fn default_config_asks_for_setup() {
+        assert!(crate::llm::build(&Config::default().llm).is_err());
     }
 }

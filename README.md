@@ -41,9 +41,13 @@ It is written in Rust, with [Slint](https://slint.dev) for the interface.
 
 The native Claude API is not supported yet. The settings screens are only in Chinese for now.
 
-## Build and run
+## Install
 
-There are no prebuilt downloads yet.
+Download the `.dmg` for Apple silicon from [Releases](https://github.com/lfl0919/cuepuff/releases), open it and drag CuePuff to Applications.
+
+The app isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Permissions have to be granted again after each update.
+
+## Build and run
 
 ```bash
 ./scripts/bundle_macos.sh

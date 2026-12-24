@@ -13,12 +13,13 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 cargo build --release
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-APP=dist/CuePuff.app
+APP="${OUT_DIR:-dist}/CuePuff.app"
 # 改名前的旧包标识相同，留着会让系统分不清该打开哪个
-rm -rf "$APP" dist/desk-agent.app
+rm -rf "$APP" "${OUT_DIR:-dist}/desk-agent.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/desk-agent "$APP/Contents/MacOS/"
-cp assets/icon.icns "$APP/Contents/Resources/"
+cp "${CARGO_TARGET_DIR:-target}/release/desk-agent" "$APP/Contents/MacOS/"
+cp assets/icon.icns LICENSE "$APP/Contents/Resources/"
+[ -z "${NOTICES:-}" ] || cp "$NOTICES" "$APP/Contents/Resources/"
 sed "s/__VERSION__/$VERSION/" assets/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint -s "$APP/Contents/Info.plist"
 
