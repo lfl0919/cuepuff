@@ -18,10 +18,18 @@ use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow, ShowWindow, SW_RESTORE};
-use windows::core::PWSTR;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::UI::Shell::{
+    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN,
+    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, IsIconic, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use super::MAX_ELEMENTS;
+use super::names::{Pick, pick, unsure_message};
 use super::types::*;
 
 /// 快照里元素的原生句柄
@@ -122,15 +130,160 @@ pub fn activate(app: &str) -> Result<Option<String>> {
     let previous = frontmost_app();
     let auto = automation()?;
     let window = top_windows(&auto)?.into_iter().find(|w| matches(w, app)).ok_or_else(|| anyhow!("没有找到应用「{app}」的窗口"))?;
-    if let Some(hwnd) = window.hwnd {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
-        }
-    } else {
-        window.element.set_focus()?;
-    }
+    bring_to_front(&window)?;
     Ok(previous)
+}
+
+fn bring_to_front(window: &TopWindow) -> Result<()> {
+    let Some(hwnd) = window.hwnd else { return Ok(window.element.set_focus()?) };
+    // SAFETY: 窗口可能已经关闭，这几个调用对无效句柄只会失败
+    unsafe {
+        // 只还原最小化的窗口，最大化的保持原样
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        // 系统不许后台程序抢前台时（只在任务栏闪烁），改用和 alt+tab 相同的切换
+        if !SetForegroundWindow(hwnd).as_bool() || GetForegroundWindow() != hwnd {
+            SwitchToThisWindow(hwnd, true);
+        }
+    }
+    Ok(())
+}
+
+/// 打开应用：没运行就从「所有应用」列表里启动，在运行就切到前台。
+/// 不经过开始菜单搜索：搜索结果会带出文件名等私人内容，还可能被截进屏幕截图。
+pub fn open(app: &str) -> Result<Opened> {
+    let previous = frontmost_app();
+    let auto = automation()?;
+    let mut windows = top_windows(&auto)?;
+    // 已经打开的窗口排在前面，同一个应用只留一个窗口
+    let mut seen: Vec<Vec<String>> = Vec::new();
+    windows.retain(|w| {
+        let names = vec![app_name(w), w.process.clone()];
+        let new = !seen.contains(&names);
+        if new {
+            seen.push(names);
+        }
+        new
+    });
+    let mut names = seen;
+    let running = names.len();
+    let mut ids = Vec::new();
+    for (aliases, id) in installed()? {
+        if !names[..running].iter().any(|n| same_app(n, &aliases)) {
+            names.push(aliases);
+            ids.push(id);
+        }
+    }
+    let index = match pick(&names, app) {
+        Pick::One(i) => i,
+        Pick::Unsure(similar) => bail!(unsure_message(&names, &similar, app)),
+    };
+    let name = names[index][0].clone();
+    if index < running {
+        bring_to_front(&windows[index])?;
+        std::thread::sleep(Duration::from_millis(300));
+        return Ok(Opened { name, previous, window: true, launched: false });
+    }
+
+    let before: Vec<isize> = top_windows(&auto)?.iter().filter_map(|w| w.hwnd).map(|h| h.0 as isize).collect();
+    launch(&ids[index - running]).map_err(|e| anyhow!("系统没能打开「{name}」：{e:#}"))?;
+    let started = Instant::now();
+    let mut window = false;
+    while !window && started.elapsed() < Duration::from_secs(8) {
+        std::thread::sleep(Duration::from_millis(200));
+        let new = top_windows(&auto)?.into_iter().find(|w| {
+            let fresh = w.hwnd.is_some_and(|h| !before.contains(&(h.0 as isize)));
+            fresh && same_app(&[app_name(w), w.process.clone()], &names[index])
+        });
+        if let Some(w) = new {
+            bring_to_front(&w)?;
+            window = true;
+        }
+    }
+    Ok(Opened { name, previous, window, launched: true })
+}
+
+fn same_app(a: &[String], b: &[String]) -> bool {
+    a.iter().filter(|n| !n.is_empty()).any(|n| b.iter().any(|m| n.to_lowercase() == m.to_lowercase()))
+}
+
+/// 在单独的线程里调用系统外壳接口：它要求单线程套间，而读取界面元素用的是多线程套间
+fn in_shell_thread<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    std::thread::spawn(move || {
+        // SAFETY: 初始化和释放在同一个线程里成对调用；f 里的 COM 对象在释放之前已经销毁
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+        let result = f();
+        unsafe { CoUninitialize() };
+        result
+    })
+    .join()
+    .map_err(|_| anyhow!("系统接口调用崩溃"))?
+}
+
+/// 「所有应用」列表：传统软件和商店应用都在里面。返回（名字和别名，启动用的编号）
+pub fn installed() -> Result<Vec<(Vec<String>, String)>> {
+    in_shell_thread(|| {
+        let text = |item: &IShellItem, kind: SIGDN| -> Option<String> {
+            // SAFETY: 返回的字符串由系统分配，用完按文档要求释放
+            unsafe {
+                let raw = item.GetDisplayName(kind).ok()?;
+                let text = raw.to_string().ok();
+                CoTaskMemFree(Some(raw.0 as *const _));
+                text
+            }
+        };
+        let mut out = Vec::new();
+        // SAFETY: 标准的外壳列表读取，对象都由智能指针管理
+        unsafe {
+            let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+            let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+            loop {
+                let mut next = [None];
+                if items.Next(&mut next, None).is_err() {
+                    break;
+                }
+                let [Some(item)] = next else { break };
+                let (Some(name), Some(id)) = (text(&item, SIGDN_NORMALDISPLAY), text(&item, SIGDN_PARENTRELATIVEPARSING))
+                else {
+                    continue;
+                };
+                // 列表里还混着卸载程序和网页链接
+                let lower = name.to_lowercase();
+                if lower.contains("uninstall") || lower.contains("卸载") || id.starts_with("http") {
+                    continue;
+                }
+                let mut names = vec![name];
+                names.extend(english_name(&id));
+                out.push((names, id));
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// 中文系统的列表里只有中文名，从编号里取出英文名：
+/// `…\notepad.exe` → notepad，`Microsoft.WindowsCalculator_8wekyb3d8bbwe!App` → Calculator
+fn english_name(id: &str) -> Option<String> {
+    let name = match id.split_once('!') {
+        Some((package, _)) => {
+            let name = package.split('_').next()?.rsplit('.').next()?;
+            name.strip_prefix("Windows").filter(|s| !s.is_empty()).unwrap_or(name)
+        }
+        None => id.rsplit('\\').next()?.strip_suffix(".exe")?,
+    };
+    Some(name.to_string())
+}
+
+fn launch(id: &str) -> Result<()> {
+    let target = HSTRING::from(format!("shell:AppsFolder\\{id}"));
+    in_shell_thread(move || {
+        // SAFETY: 字符串在调用期间有效
+        let code = unsafe { ShellExecuteW(None, w!("open"), &target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        // 按文档，大于 32 才算成功
+        if code.0 as usize <= 32 { bail!("错误码 {}", code.0 as usize) }
+        Ok(())
+    })
 }
 
 pub fn snapshot(app: Option<&str>, menu: Option<&str>) -> Result<(Snapshot, Vec<Handle>)> {
@@ -374,4 +527,38 @@ fn find_named(walker: &UITreeWalker, e: &UIElement, name: &str, depth: usize) ->
         next = walker.get_next_sibling(&child).ok();
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_names_come_from_the_id() {
+        for (id, name) in [
+            (r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe", Some("notepad")),
+            ("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", Some("Calculator")),
+            ("Microsoft.Paint_8wekyb3d8bbwe!App", Some("Paint")),
+            ("Chrome", None),
+        ] {
+            assert_eq!(english_name(id).as_deref(), name, "{id}");
+        }
+    }
+
+    /// 读真实的应用列表，再真的打开一个（云端也会运行）
+    #[test]
+    #[ignore]
+    fn open_app_round_trip() {
+        let apps = installed().unwrap();
+        println!("{} 个应用：{:?}", apps.len(), apps.iter().take(60).collect::<Vec<_>>());
+        assert!(apps.len() > 5);
+        let app = std::env::var("OPEN_APP").unwrap_or("notepad".into());
+        let first = open(&app).unwrap();
+        println!("{first:?}");
+        assert!(first.launched && first.window);
+        // 再打开一次：应该切到已有的窗口，不会多开一个
+        let again = open(&app).unwrap();
+        println!("{again:?}，前台：{:?}", frontmost_app());
+        assert!(!again.launched);
+    }
 }

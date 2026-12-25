@@ -230,8 +230,9 @@ fn parse_call(raw: &Value) -> Call {
                 },
                 None => ToolCall::Invalid { name, error: "缺少元素编号 id".into() },
             },
-            "app_focus" => match args["app"].as_str() {
-                Some(app) => ToolCall::AppFocus { app: app.to_string(), temporary: args["temporary"].as_bool().unwrap_or(true) },
+            // app_focus 是旧名字，历史对话里还有
+            "app_open" | "app_focus" => match args["app"].as_str() {
+                Some(app) => ToolCall::AppOpen { app: app.to_string(), temporary: args["temporary"].as_bool().unwrap_or(true) },
                 None => ToolCall::Invalid { name, error: "缺少 app".into() },
             },
             "mcp_list_tools" => match args["server"].as_str() {
@@ -345,7 +346,7 @@ fn tool_definitions(cfg: &LlmConfig) -> Value {
             "function": {
                 "name": "computer",
                 "description": format!(
-                    "操作电脑主显示器。{coords}。action：screenshot 截图（marks=true 画编号框，app=应用名 截后台窗口）；mouse_move 移动鼠标；left_click / right_click / middle_click / double_click 点击 (x,y)；left_click_drag 从 (x,y) 拖到 (to_x,to_y)；type 输入文字 text；key 按键或组合键 keys（如 cmd+space、ctrl+c、return、esc）；scroll 在 (x,y) 按 direction 滚动 amount 格；wait 等待 seconds 秒。"
+                    "操作电脑主显示器。{coords}。action：screenshot 截图（marks=true 画编号框，app=应用名 截后台窗口）；mouse_move 移动鼠标；left_click / right_click / middle_click / double_click 点击 (x,y)；left_click_drag 从 (x,y) 拖到 (to_x,to_y)；type 输入文字 text；key 按键或组合键 keys（如 cmd+c、ctrl+c、return、esc）；scroll 在 (x,y) 按 direction 滚动 amount 格；wait 等待 seconds 秒。"
                 ),
                 "parameters": {
                     "type": "object",
@@ -409,8 +410,8 @@ fn tool_definitions(cfg: &LlmConfig) -> Value {
     tools.push(json!({
         "type": "function",
         "function": {
-            "name": "app_focus",
-            "description": "把应用切到前台。只有必须用鼠标键盘操作后台应用时才用。temporary=true（默认）：任务结束后自动切回用户原来的应用，适合「帮我在后台做某事」；temporary=false：留在前台，适合用户要求打开或切换到这个应用。",
+            "name": "app_open",
+            "description": "打开应用：没运行就由系统直接启动并等窗口出现，已经在运行就切到前台。app 填应用名，中英文都行。temporary=false：留在前台，适合用户要求打开或切换到这个应用；temporary=true（默认）：任务结束后自动切回用户原来的应用，适合必须用鼠标键盘操作、又不想打断用户的时候。",
             "parameters": {
                 "type": "object",
                 "properties": {

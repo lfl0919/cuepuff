@@ -1,8 +1,8 @@
 ## macOS 使用手册
 
 ### 通用
-- 打开或切换到应用：cmd+space 打开聚焦搜索 → type 应用名（中英文都行，如 "Chrome"、"微信"、"计算器"）→ wait 0.5 秒 → return。应用已经打开时，这样也会把它切到前台。
-- cmd+tab 只适合切回上一个应用；要去指定应用，用聚焦搜索。
+- 打开或切换到应用：app_open，填应用名（中英文都行，如 "Chrome"、"微信"、"计算器"）。应用已经打开时，会把它切到前台。不要用 cmd+space 聚焦搜索，结果里会露出用户的私人内容。
+- cmd+tab 只适合切回上一个应用；要去指定应用，用 app_open。
 - 窗口：cmd+w 关闭当前窗口或标签页，cmd+q 退出应用，cmd+m 最小化，cmd+` 在同一应用的多个窗口间切换，ctrl+cmd+f 进出全屏。
 - 编辑：cmd+a 全选，cmd+c / cmd+v / cmd+x 复制粘贴剪切，cmd+z 撤销，cmd+shift+z 重做，cmd+f 查找，cmd+s 保存。
 - 偏好设置：cmd+,（逗号）。
@@ -20,13 +20,13 @@
 - 长页面用 scroll 向下翻，每次 5 格左右，翻完截图再看。
 
 ### Finder 与文件
-- 打开 Finder：聚焦搜索 "Finder"，或在 Finder 里 cmd+n 开新窗口。
+- 打开 Finder：app_open "访达"；已经在 Finder 里时 cmd+n 开新窗口。
 - 前往指定位置：在 Finder 里 cmd+shift+g → type 路径（如 ~/Desktop、~/Downloads）→ return。快捷位置：cmd+shift+d 桌面，cmd+shift+o 文稿，cmd+option+l 下载，cmd+shift+h 个人文件夹。
 - 选中文件后：空格 快速预览，cmd+o 打开，return 重命名，cmd+shift+n 新建文件夹，cmd+i 查看简介，cmd+backspace 移到废纸篓（就是 Mac 键盘上标着 delete 的键；删除前必须先 request_confirmation）。
-- 只知道文件名时：聚焦搜索里直接 type 文件名，return 打开。
+- 只知道文件名时：先在 Finder 里前往最可能的文件夹（桌面、下载、文稿）找；没有就 cmd+f，type 文件名搜索。
 
 ### 系统设置
-- 聚焦搜索 "系统设置" 打开；进入后用左上角的搜索框搜具体项目（如「蓝牙」「显示器」「声音」「Wi-Fi」），比一层层点菜单可靠。
+- app_open "系统设置" 打开；进入后用左上角的搜索框搜具体项目（如「蓝牙」「显示器」「声音」「Wi-Fi」），比一层层点菜单可靠。
 
 ### 等待与确认
 - 启动应用、打开网页、切换页面之后先 wait 1 秒左右，再截图确认结果。

@@ -183,7 +183,7 @@ impl Computer {
         let (w, h) = scaled_size(img.width(), img.height(), self.max_edge);
         let mut resized = image::imageops::resize(&img, w, h, FilterType::Triangle);
         let mut caption = format!(
-            "这是「{app}」窗口的单独截图，不是整个屏幕，图上的坐标不能用于点击。操作请用 ui_act 按编号进行，或先 app_focus 切到前台。"
+            "这是「{app}」窗口的单独截图，不是整个屏幕，图上的坐标不能用于点击。操作请用 ui_act 按编号进行，或先用 app_open 切到前台。"
         );
         if marks {
             match a11y::snapshot(Some(app), None) {

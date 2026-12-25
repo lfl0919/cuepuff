@@ -630,7 +630,7 @@ impl Agent {
                 (blocking(move || a11y::snapshot(app.as_deref(), menu.as_deref()).map(|s| s.describe())).await, None)
             }
             ToolCall::UiAct { id, action, value } => (self.ui_act(*id, action, value.clone()).await, None),
-            ToolCall::AppFocus { app, temporary } => (self.app_focus(app, *temporary).await, None),
+            ToolCall::AppOpen { app, temporary } => (self.app_open(app, *temporary).await, None),
             ToolCall::Invalid { name, error } => {
                 (ToolOutput::Error(format!("无法解析工具调用 {name}: {error}")), None)
             }
@@ -687,8 +687,8 @@ impl Agent {
         let front = blocking(|| Ok(a11y::frontmost_app().unwrap_or_default())).await;
         let is_front = matches!(&front, ToolOutput::Text(f) if *f == snapshot_app);
         if !is_front && element.area != a11y::Area::Dock
-            && let ToolOutput::Error(e) = self.app_focus(&snapshot_app, true).await {
-                return ToolOutput::Error(e);
+            && let Err(e) = self.app_focus(&snapshot_app).await {
+                return ToolOutput::Error(format!("{e:#}"));
             }
         let (x, y) = frame.center();
         let mut computer = std::mem::replace(
@@ -708,32 +708,38 @@ impl Agent {
         }
     }
 
-    /// 切换前台应用。temporary 时记住用户原来的前台应用，任务结束后切回
-    async fn app_focus(&mut self, app: &str, temporary: bool) -> ToolOutput {
+    /// 打开应用或切到前台。temporary 时记住用户原来的前台应用，任务结束后切回
+    async fn app_open(&mut self, app: &str, temporary: bool) -> ToolOutput {
         let target = app.to_string();
-        let mut previous = None;
-        let result = tokio::task::spawn_blocking(move || a11y::activate(&target)).await.expect("线程崩溃");
-        let output = match result {
-            Ok(prev) => {
-                previous = prev;
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                ToolOutput::Text(if temporary {
-                    format!("已临时把「{app}」切到前台，任务结束后会切回用户原来的应用")
-                } else {
-                    format!("已把「{app}」切到前台")
-                })
-            }
-            Err(e) => ToolOutput::Error(format!("{e:#}")),
+        let opened = match tokio::task::spawn_blocking(move || a11y::open(&target)).await.expect("线程崩溃") {
+            Ok(opened) => opened,
+            Err(e) => return ToolOutput::Error(format!("{e:#}")),
         };
+        self.remember_app(opened.previous, temporary);
+        let mut text = format!("{}「{}」", if opened.launched { "已打开" } else { "已切换到" }, opened.name);
+        text += if opened.window { "，窗口在前台" } else { "，但还没看到它的窗口，先读取界面元素或截图看看" };
         if temporary {
-            // 只记第一次：多次临时切换后，仍然切回任务开始时用户在用的应用
-            if self.restore_app.is_none() {
-                self.restore_app = self.task_start_app.clone().or(previous);
-            }
-        } else {
-            self.restore_app = None;
+            text += "。任务结束后会切回用户原来的应用";
         }
-        output
+        ToolOutput::Text(text)
+    }
+
+    /// 临时把正在运行的应用切到前台，任务结束后切回
+    async fn app_focus(&mut self, app: &str) -> Result<()> {
+        let target = app.to_string();
+        let previous = tokio::task::spawn_blocking(move || a11y::activate(&target)).await.expect("线程崩溃")?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        self.remember_app(previous, true);
+        Ok(())
+    }
+
+    fn remember_app(&mut self, previous: Option<String>, temporary: bool) {
+        if !temporary {
+            self.restore_app = None;
+        } else if self.restore_app.is_none() {
+            // 只记第一次：多次临时切换后，仍然切回任务开始时用户在用的应用
+            self.restore_app = self.task_start_app.clone().or(previous);
+        }
     }
 
     /// 弹出确认气泡并等待用户选择（被紧急停止时视为拒绝）

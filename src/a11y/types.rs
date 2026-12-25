@@ -123,3 +123,16 @@ pub fn short(text: &str, max: usize) -> String {
     let t: String = text.chars().take(max).collect();
     if text.chars().count() > max { format!("{t}…") } else { t }
 }
+
+/// 打开应用的结果
+#[derive(Debug, Clone)]
+pub struct Opened {
+    /// 实际打开的应用名
+    pub name: String,
+    /// 之前的前台应用
+    pub previous: Option<String>,
+    /// 等到窗口了没有
+    pub window: bool,
+    /// 之前没运行，是这次启动的
+    pub launched: bool,
+}

@@ -5,12 +5,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace,
+    NSWorkspaceOpenConfiguration,
+};
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXUIElement, AXValue, AXValueType};
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSDictionary, NSError, NSFileManager, NSString, NSURL};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize, Type};
 
-use super::MAX_ELEMENTS;
+use super::names::{Pick, pick, unsure_message};
 use super::types::*;
+use super::MAX_ELEMENTS;
 
 /// 快照里元素的原生句柄
 pub struct Handle(CFRetained<AXUIElement>);
@@ -65,6 +71,144 @@ pub fn activate(app: &str) -> Result<Option<String>> {
     #[allow(deprecated)]
     target.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
     Ok(previous)
+}
+
+/// 打开应用：没运行就直接请系统启动，在运行就切到前台（没有窗口时会像点 Dock 图标那样新开一个）。
+/// 不经过聚焦搜索：搜索结果会带出备忘录、文件名等私人内容，还可能被截进屏幕截图。
+pub fn open(app: &str) -> Result<Opened> {
+    let previous = frontmost_app();
+    // 在运行的排在前面，同名时优先选它
+    let mut names = Vec::new();
+    let mut paths = Vec::new();
+    for running in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+        let path = running.bundleURL().and_then(|u| u.path()).map(|p| p.to_string());
+        if let Some(path) = path
+            && running.activationPolicy() == NSApplicationActivationPolicy::Regular
+        {
+            let shown = running.localizedName().map(|n| n.to_string());
+            names.push(shown.into_iter().chain(app_names(&path)).collect());
+            paths.push(path);
+        }
+    }
+    let running = paths.len();
+    for path in installed() {
+        if !paths.contains(&path) {
+            let shown = NSFileManager::defaultManager().displayNameAtPath(&NSString::from_str(&path)).to_string();
+            names.push([shown.trim_end_matches(".app").to_string()].into_iter().chain(app_names(&path)).collect());
+            paths.push(path);
+        }
+    }
+    let index = match pick(&names, app) {
+        Pick::One(i) => i,
+        Pick::Unsure(similar) => bail!(unsure_message(&names, &similar, app)),
+    };
+    let name = names[index][0].clone();
+    let target = launch(&paths[index]).map_err(|e| anyhow!("系统没能打开「{name}」：{e}"))?;
+    let window = wait_for_window(&target);
+    // 用系统正在显示的名字，之后按这个名字读取界面一定找得到
+    let name = target.localizedName().map_or(name, |n| n.to_string());
+    Ok(Opened { name, previous, window, launched: index >= running })
+}
+
+/// 应用的文件名和自带的中英文名。系统给的显示名只有一种语言，
+/// 而用户说「计算器」还是 Calculator 都应该能找到
+fn app_names(path: &str) -> Vec<String> {
+    let path = std::path::Path::new(path);
+    let mut names: Vec<String> = path.file_stem().map(|s| s.to_string_lossy().to_string()).into_iter().collect();
+    let resources = path.join("Contents/Resources");
+    let read = |file: std::path::PathBuf| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        // SAFETY: 只读取属性列表文件，不存在或格式不对时返回错误
+        unsafe { NSDictionary::<NSString, AnyObject>::dictionaryWithContentsOfURL_error(&url) }.ok()
+    };
+    // 系统应用把所有语言放在一个文件里，其他应用一种语言一个文件夹
+    let table = read(resources.join("InfoPlist.loctable"));
+    for lang in ["zh_CN", "zh-Hans", "zh-CN", "en", "English"] {
+        let strings = match &table {
+            Some(t) => t.objectForKey(&NSString::from_str(lang)).and_then(|v| v.downcast::<NSDictionary>().ok()),
+            // SAFETY: 键值类型在取出时逐个检查
+            None => read(resources.join(format!("{lang}.lproj/InfoPlist.strings"))).map(|d| unsafe { Retained::cast_unchecked(d) }),
+        };
+        let Some(strings) = strings else { continue };
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            let name = strings.objectForKey(&NSString::from_str(key)).and_then(|v| v.downcast::<NSString>().ok());
+            if let Some(name) = name.map(|n| n.to_string())
+                && !names.contains(&name)
+            {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// 装在常规位置的应用，文件夹里的也算（只往下看一层）
+fn installed() -> Vec<String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut out = Vec::new();
+    let mut scan = |dir: &std::path::Path, nested: bool| {
+        let mut folders = Vec::new();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "app") {
+                out.push(path.to_string_lossy().to_string());
+            } else if nested && path.is_dir() {
+                folders.push(path);
+            }
+        }
+        folders
+    };
+    for dir in [
+        "/Applications",
+        "/System/Applications",
+        "/System/Cryptexes/App/System/Applications",
+        "/System/Library/CoreServices/Applications",
+        &format!("{home}/Applications"),
+    ] {
+        for folder in scan(std::path::Path::new(dir), true) {
+            scan(&folder, false);
+        }
+    }
+    out
+}
+
+/// 请系统启动应用并切到前台，等它答复
+fn launch(path: &str) -> Result<Retained<NSRunningApplication>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let done = block2::RcBlock::new(move |app: *mut NSRunningApplication, error: *mut NSError| {
+        // SAFETY: 系统保证回调期间两个指针要么为空要么有效；retain 后可以带出去
+        let result = match unsafe { Retained::retain(app) } {
+            Some(app) => Ok(app),
+            None => Err(unsafe { error.as_ref() }.map_or("未知原因".into(), |e| e.localizedDescription().to_string())),
+        };
+        let _ = tx.send(result);
+    });
+    let config = NSWorkspaceOpenConfiguration::configuration();
+    config.setActivates(true);
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(&url, &config, Some(&done));
+    rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| Err("等了 20 秒还没有反应".into()))
+}
+
+/// 等应用到前台并出现窗口。返回有没有等到窗口（有的应用本来就没有窗口）
+fn wait_for_window(app: &NSRunningApplication) -> bool {
+    let ax = unsafe { AXUIElement::new_application(app.processIdentifier()) };
+    set_timeout(&ax);
+    let started = Instant::now();
+    let mut nudged = false;
+    while started.elapsed() < Duration::from_secs(8) {
+        let front = attr(&ax, "AXFrontmost").and_then(|v| v.downcast::<CFBoolean>().ok()).is_some_and(|b| b.as_bool());
+        if front && !children_of(&ax, "AXWindows").is_empty() {
+            return true;
+        }
+        if !front && !nudged && started.elapsed() > Duration::from_secs(2) {
+            nudged = true;
+            #[allow(deprecated)]
+            app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
 }
 
 pub fn snapshot(app: Option<&str>, menu: Option<&str>) -> Result<(Snapshot, Vec<Handle>)> {
@@ -449,5 +593,22 @@ impl Walker {
 
     fn finish(self) -> (Vec<Element>, Vec<Handle>) {
         (self.elements, self.handles)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 不管系统是什么语言，中英文名都要能找到系统自带的应用
+    #[test]
+    fn finds_apps_by_either_name() {
+        let paths = installed();
+        let names: Vec<_> = paths.iter().map(|p| app_names(p)).collect();
+        for (zh, en) in [("计算器", "Calculator"), ("文本编辑", "TextEdit"), ("备忘录", "Notes"), ("系统设置", "System Settings"), ("日历", "Calendar")] {
+            let Pick::One(a) = pick(&names, zh) else { panic!("没有找到{zh}") };
+            let Pick::One(b) = pick(&names, en) else { panic!("没有找到 {en}") };
+            assert_eq!(paths[a], paths[b]);
+        }
     }
 }

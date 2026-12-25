@@ -14,7 +14,7 @@ const OLD_TEMPLATE: &str = r#"<!--
 
 可以这样写，每条一行：
 - 我常用的浏览器是 Chrome，不要用 Safari。
-- 打开公司内网前先连 VPN：聚焦搜索 "EasyConnect"，点「连接」。
+- 打开公司内网前先连 VPN：打开 EasyConnect，点「连接」。
 - 用 IntelliJ IDEA 打开项目：File → Open，项目都在 ~/work_space 下。
 - 发微信消息前一定先让我确认。
 -->

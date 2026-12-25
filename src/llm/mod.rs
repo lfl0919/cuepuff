@@ -176,8 +176,8 @@ pub enum ToolCall {
     UiElements { app: Option<String>, menu: Option<String> },
     /// 按编号操作界面元素
     UiAct { id: u32, action: String, value: Option<String> },
-    /// 把应用切到前台；temporary 时任务结束后切回用户原来的应用
-    AppFocus { app: String, temporary: bool },
+    /// 打开应用（在运行就切到前台）；temporary 时任务结束后切回用户原来的应用
+    AppOpen { app: String, temporary: bool },
     /// 模型给出的调用无法解析，原样把错误回给模型
     Invalid { name: String, error: String },
 }

@@ -20,6 +20,7 @@ mod unsupported;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use unsupported as backend;
 
+mod names;
 pub mod types;
 
 use std::sync::Mutex;
@@ -77,6 +78,11 @@ pub fn activate(app: &str) -> Result<Option<String>> {
     backend::activate(app)
 }
 
+/// 按名字打开应用；已经在运行就切到前台。会等窗口出现，最多约 8 秒
+pub fn open(app: &str) -> Result<Opened> {
+    backend::open(app)
+}
+
 /// 当前前台应用名
 pub fn frontmost_app() -> Option<String> {
     backend::frontmost_app()
@@ -103,6 +109,14 @@ mod tests {
                 _ => println!("{name}: 不是图片"),
             }
         }
+    }
+
+    /// 真的打开一个应用（手动运行：OPEN_APP=计算器 cargo test open_real_app -- --ignored --nocapture）
+    #[test]
+    #[ignore]
+    fn open_real_app() {
+        let t = std::time::Instant::now();
+        println!("{:?}\n用时 {:?}", open(&std::env::var("OPEN_APP").unwrap()), t.elapsed());
     }
 
     /// 只读探测真实应用（需要辅助功能权限，手动运行：cargo test probe_real_apps -- --ignored --nocapture）
