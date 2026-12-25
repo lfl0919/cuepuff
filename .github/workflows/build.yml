@@ -50,14 +50,19 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Package
+        run: |
+          set -o pipefail
+          ./scripts/release_windows.sh 2>&1 | tee package.log
       - uses: actions/upload-artifact@v7
         with:
           name: CuePuff-windows-x64
-          path: |
-            target/release/desk-agent.exe
-            LICENSE
+          path: dist/release/*.zip
           if-no-files-found: error
+      - name: Start the app
+        run: ./scripts/smoke_windows.sh dist/release/CuePuff-*-windows-x64
       - name: Test
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           cargo test --release --bins --locked 2>&1 | tee test.log
@@ -65,4 +70,4 @@ jobs:
           cargo test --release --bins --locked -- --ignored round_trip 2>&1 | tee system.log
       - name: Report errors
         if: failure()
-        run: python scripts/ci_report.py build.log test.log system.log
+        run: python scripts/ci_report.py build.log package.log test.log system.log

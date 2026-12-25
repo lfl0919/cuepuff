@@ -2,6 +2,7 @@
 """汇总随程序分发的第三方库的许可证，写到指定文件。用法：third_party_licenses.py <目标平台> <输出文件>"""
 import json, pathlib, subprocess, sys
 
+sys.stdout.reconfigure(encoding="utf-8")
 target, out = sys.argv[1], pathlib.Path(sys.argv[2])
 meta = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]))
@@ -28,9 +29,9 @@ for pid in sorted(seen, key=lambda i: packages[i]["name"]):
     if not files:
         missing.append(f'{label}  {p["repository"] or ""}')
     for f in files:
-        texts.setdefault(f.read_text(errors="replace").strip(), []).append(label)
+        texts.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append(label)
 
-with out.open("w") as f:
+with out.open("w", encoding="utf-8", newline="\n") as f:
     f.write("CuePuff includes the following third-party software.\n")
     for text, labels in texts.items():
         f.write("\n" + "=" * 78 + "\n" + "\n".join(dict.fromkeys(labels)) + "\n" + "-" * 78 + "\n" + text + "\n")
