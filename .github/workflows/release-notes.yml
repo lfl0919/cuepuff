@@ -1,0 +1,25 @@
+name: Release notes
+
+# docs/releases/ 里的说明改了以后，同步到已经发布的版本
+on:
+  push:
+    branches: [main]
+    paths: ["docs/releases/*.md"]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          for f in docs/releases/*.md; do
+            tag="$(basename "$f" .md)"
+            if gh release view "$tag" > /dev/null 2>&1; then
+              gh release edit "$tag" --notes-file "$f"
+            fi
+          done

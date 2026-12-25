@@ -32,7 +32,7 @@ It is written in Rust, with [Slint](https://slint.dev) for the interface.
 | System | Status |
 |---|---|
 | macOS 13 or later | Supported. Developed and tested on macOS 15.5 with Apple silicon |
-| Windows 10 and 11, 64-bit | Trial. Passes automated tests, but hasn't been used on a real PC yet |
+| Windows 10 and 11, 64-bit | Supported since 0.1.0. It's newer than the Mac version, so please [report problems](https://github.com/lfl0919/cuepuff/issues) |
 
 ## Requirements
 
@@ -47,7 +47,7 @@ Everything is on the [Releases](https://github.com/lfl0919/cuepuff/releases) pag
 
 **Mac with Apple silicon:** open the `.dmg` and drag CuePuff to Applications. The app isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Permissions have to be granted again after each update.
 
-**Windows (trial):** unzip the folder and run `CuePuff.exe`. It isn't signed, so you may need to choose **More info → Run anyway**.
+**Windows:** unzip the folder and run `CuePuff.exe`. It isn't signed, so you may need to choose **More info → Run anyway**.
 
 ## Build and run
 
