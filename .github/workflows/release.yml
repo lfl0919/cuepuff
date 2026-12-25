@@ -1,6 +1,6 @@
 name: Release
 
-# 推送 v 开头的标签时，在云端编译并发布安装包
+# 推送 v 开头的标签时，在云端编译并发布安装包。各平台互不等待，先好先传
 on:
   push:
     tags: ["v*"]
@@ -8,19 +8,68 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      CARGO_TERM_COLOR: never
-      GH_TOKEN: ${{ github.token }}
+  create:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Check version
         run: |
           grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || { echo "::error::标签和 Cargo.toml 的版本不一致"; exit 1; }
           test -f "docs/releases/$GITHUB_REF_NAME.md" || { echo "::error::缺少发布说明"; exit 1; }
+      # 先建草稿，有安装包传上来才公开
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
+            --title "CuePuff ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
+  windows:
+    needs: create
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      GGML_NATIVE: "OFF"
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+      # 用 main 上编译留下的缓存
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('Cargo.lock') }}-
+      - name: Build
+        run: |
+          set -o pipefail
+          { cargo build --release --locked && ./scripts/release_windows.sh; } 2>&1 | tee build.log
+      - name: Start the app
+        run: ./scripts/smoke_windows.sh dist/release/CuePuff-*-windows-x64
+      - name: Report errors
+        if: failure()
+        run: python scripts/ci_report.py build.log
+      - name: Publish
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/release/*.zip dist/release/*.sha256
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
+
+  macos:
+    needs: create
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           set -o pipefail
@@ -30,7 +79,23 @@ jobs:
         run: python3 scripts/ci_report.py build.log
       - name: Publish
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/*.sha256 \
-            --verify-tag --prerelease \
-            --title "CuePuff ${GITHUB_REF_NAME#v}" \
-            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          gh release upload "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/*.sha256
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
+
+  # 免费的 Mac 机器有时排不上。这时改用维护者在本机用同一个脚本打好的安装包，按仓库里记录的校验值核对
+  macos-prebuilt:
+    needs: [create, macos]
+    if: ${{ always() && needs.create.result == 'success' && needs.macos.result != 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          SUM="$PWD/docs/releases/$GITHUB_REF_NAME-macos.sha256"
+          test -f "$SUM" || { echo "::error::没有备用的 Mac 安装包"; exit 1; }
+          DMG="$(awk '{print $2}' "$SUM")"
+          mkdir out && cd out
+          curl -fsSLO "https://cuepuff.com/releases/$DMG"
+          sha256sum -c "$SUM"
+          cp "$SUM" "$DMG.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$DMG" "$DMG.sha256"
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease

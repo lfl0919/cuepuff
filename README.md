@@ -32,7 +32,7 @@ It is written in Rust, with [Slint](https://slint.dev) for the interface.
 | System | Status |
 |---|---|
 | macOS 13 or later | Supported. Developed and tested on macOS 15.5 with Apple silicon |
-| Windows | Planned. Part of the code is in place, but it has never been run there |
+| Windows 10 and 11, 64-bit | Trial. Passes automated tests, but hasn't been used on a real PC yet |
 
 ## Requirements
 
@@ -43,9 +43,11 @@ The native Claude API is not supported yet. The settings screens are only in Chi
 
 ## Install
 
-Download the `.dmg` for Apple silicon from [Releases](https://github.com/lfl0919/cuepuff/releases), open it and drag CuePuff to Applications.
+Everything is on the [Releases](https://github.com/lfl0919/cuepuff/releases) page.
 
-The app isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Permissions have to be granted again after each update.
+**Mac with Apple silicon:** open the `.dmg` and drag CuePuff to Applications. The app isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Permissions have to be granted again after each update.
+
+**Windows (trial):** unzip the folder and run `CuePuff.exe`. It isn't signed, so you may need to choose **More info → Run anyway**.
 
 ## Build and run
 
@@ -62,17 +64,17 @@ SIGN_IDENTITY="Your certificate" ./scripts/bundle_macos.sh
 
 On first launch, fill in your model service in the settings window, then allow Accessibility and Screen Recording when asked. Microphone access is only needed for speech, and the speech model (about 190 MB) downloads in the background.
 
-| Shortcut | Action |
-|---|---|
-| `⌥ Space` | Open or close the bar. Hold to talk |
-| `⌘ ⇧ Esc` | Stop everything |
+| Mac | Windows | Action |
+|---|---|---|
+| `⌥ Space` | `Alt + Space` | Open or close the bar. Hold to talk |
+| `⌘ ⇧ Esc` | `Ctrl + Alt + Shift + Esc` | Stop everything |
 
 Both can be changed in settings.
 
 ## Privacy and safety
 
 - What you say, and any screenshots or on-screen text a task needs, are sent to the model service you configured. There is no CuePuff server.
-- Conversations, tools and their data stay in a local SQLite database. Your API key is kept in the macOS Keychain.
+- Conversations, tools and their data stay in a local SQLite database. Your API key is kept in the macOS Keychain or Windows Credential Manager.
 - The model is instructed to ask before it deletes, sends, submits or pays. This is an instruction to the model, not a technical barrier.
 - A tool that has read one of your files can no longer access the network. The app enforces this.
 - A local MCP server runs as a program on your computer. Only add ones you trust.
