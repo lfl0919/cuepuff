@@ -6,8 +6,11 @@
 # 所以重新打包后要重新授权「辅助功能」「屏幕录制」「麦克风」。
 # 有固定的签名证书时这样用，权限就能一直保留（证书名用 security find-identity -v -p codesigning 查看）：
 #   SIGN_IDENTITY="证书名" ./scripts/bundle_macos.sh
+# 让本机记住证书，以后直接运行就行（只存在本机的 .git/config，不会提交）：
+#   git config cuepuff.signIdentity "证书名"
 set -euo pipefail
 cd "$(dirname "$0")/.."
+SIGN_IDENTITY="${SIGN_IDENTITY:-$(git config cuepuff.signIdentity 2>/dev/null || true)}"
 
 export MACOSX_DEPLOYMENT_TARGET=13.0
 cargo build --release
@@ -25,4 +28,5 @@ plutil -lint -s "$APP/Contents/Info.plist"
 
 codesign --force --sign "${SIGN_IDENTITY:--}" --identifier com.desk-agent.desk-agent "$APP"
 codesign --verify --strict "$APP"
+[ "${SIGN_IDENTITY:--}" != "-" ] || echo "注意：用的是临时签名，打开后要重新授权系统权限" >&2
 echo "已生成 ${APP}（$(du -sh "$APP" | cut -f1 | tr -d ' ')）"

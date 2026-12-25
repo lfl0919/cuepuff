@@ -9,7 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-case "${SIGN_IDENTITY:--}" in "-" | "Developer ID Application"*) ;; *)
+# 明确写出来：不设的话，bundle_macos.sh 会用上本机记住的个人证书
+export SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+case "$SIGN_IDENTITY" in "-" | "Developer ID Application"*) ;; *)
     echo "公开分发只能用临时签名或 Developer ID 证书" >&2; exit 1 ;; esac
 [ "$(uname -m)" = arm64 ] || { echo "目前只在 Apple 芯片上打包" >&2; exit 1; }
 
