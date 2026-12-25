@@ -1,6 +1,7 @@
 name: Release
 
-# 推送 v 开头的标签时，在云端编译并发布安装包。各平台互不等待，先好先传
+# 推送 v 开头的标签时，在云端编译并发布安装包。各平台互不等待，先好先传。
+# 免费的 Mac 机器有时排不上，这时用 mac-prebuilt.yml 补传
 on:
   push:
     tags: ["v*"]
@@ -80,22 +81,4 @@ jobs:
       - name: Publish
         run: |
           gh release upload "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/*.sha256
-          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
-
-  # 免费的 Mac 机器有时排不上。这时改用维护者在本机用同一个脚本打好的安装包，按仓库里记录的校验值核对
-  macos-prebuilt:
-    needs: [create, macos]
-    if: ${{ always() && needs.create.result == 'success' && needs.macos.result != 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          SUM="$PWD/docs/releases/$GITHUB_REF_NAME-macos.sha256"
-          test -f "$SUM" || { echo "::error::没有备用的 Mac 安装包"; exit 1; }
-          DMG="$(awk '{print $2}' "$SUM")"
-          mkdir out && cd out
-          curl -fsSLO "https://cuepuff.com/releases/$DMG"
-          sha256sum -c "$SUM"
-          cp "$SUM" "$DMG.sha256"
-          gh release upload "$GITHUB_REF_NAME" "$DMG" "$DMG.sha256"
           gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease

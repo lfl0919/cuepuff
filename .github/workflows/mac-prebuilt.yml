@@ -1,0 +1,29 @@
+name: Mac package
+
+# 云端排不上 Mac 机器时：维护者在本机用 scripts/release_macos.sh 打包，
+# 把校验值提交到 docs/releases/v<版本>-macos.sha256，这里核对后补传到已发布的版本
+on:
+  push:
+    branches: [main]
+    paths: ["docs/releases/*-macos.sha256"]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          TAG="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          SUM="$PWD/docs/releases/$TAG-macos.sha256"
+          test -f "$SUM" || { echo "::error::没有 $TAG 的校验值"; exit 1; }
+          DMG="$(awk '{print $2}' "$SUM")"
+          mkdir out && cd out
+          curl -fsSLO "https://cuepuff.com/releases/$DMG"
+          sha256sum -c "$SUM"
+          cp "$SUM" "$DMG.sha256"
+          gh release upload "$TAG" "$DMG" "$DMG.sha256"
