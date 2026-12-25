@@ -6,6 +6,9 @@ CuePuff is an assistant that lives on your desktop. Press a shortcut, say or typ
 
 It is written in Rust, with [Slint](https://slint.dev) for the interface.
 
+<p align="center"><a href="https://cuepuff.com/en/#film"><img src="docs/images/demo-en.webp" width="720" alt="Watch the 54-second demo"></a></p>
+<p align="center"><sub>A 54-second demo, recorded on a Mac with some waits and steps trimmed. The app is shown in Chinese.</sub></p>
+
 <p align="center">
 <img src="docs/images/weather-en.webp" width="190" alt="Weather window">
 <img src="docs/images/todo-en.webp" width="190" alt="To-do window">

@@ -6,6 +6,9 @@ CuePuff 是住在你桌面上的助手。按下快捷键，说出或打出想做
 
 用 Rust 编写，界面使用 [Slint](https://slint.dev)。
 
+<p align="center"><a href="https://cuepuff.com/#film"><img src="docs/images/demo-zh.webp" width="720" alt="观看 54 秒演示视频"></a></p>
+<p align="center"><sub>54 秒演示，Mac 上的真实录屏，等待和部分步骤已剪短。</sub></p>
+
 <p align="center">
 <img src="docs/images/weather-zh.webp" width="190" alt="天气窗口">
 <img src="docs/images/todo-zh.webp" width="190" alt="待办窗口">
